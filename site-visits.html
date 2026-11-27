@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site Visit Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical, quick, a working board for two people on calls
+   IDEA: the site-office day sheet pinned on the wall, one sheet per day
+   PICTURE: the day strip + that day's visit list is the picture
+   COLOUR and TYPE: cobalt field, white sheet, hi-vis yellow accent; Overpass
+   LAYOUT: title, day strip, add button, list — one column, phone first */
+:root{color-scheme:light;--bg:#1f3fbf;--sheet:#fff;--ink:#0f1630;--soft:#5b6481;--line:#e3e7f2;--hi:#ffd21f;--hiInk:#1a1400;--cob:#1f3fbf;--done:#eef1f8;--red:#c62828;--field:#f7f8fc}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1433;--sheet:#141c36;--ink:#eef1fb;--soft:#9aa4c4;--line:#263055;--cob:#7b98ff;--done:#10172d;--red:#ff7a7a;--field:#0e1530}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.wrap{max-width:760px;margin:0 auto;padding:clamp(18px,4vw,40px) max(4vw,14px) 60px}
+header{color:#fff;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0;font-weight:800}
+header p{margin:4px 0 0;opacity:.85;font-size:15px}
+.who{display:flex;gap:6px;background:rgba(255,255,255,.14);padding:4px;border-radius:12px}
+.who button{border:0;background:none;color:#fff;font:600 14px Overpass,sans-serif;padding:8px 12px;border-radius:9px;min-height:40px;cursor:pointer}
+.who button[aria-pressed=true]{background:#fff;color:#1f3fbf}
+.weekbar{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:#fff}
+.weekbar span{flex:1;font-weight:600;font-size:15px}
+.nav{width:44px;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;cursor:pointer}
+.today{height:44px;padding:0 14px;border-radius:12px;border:0;background:rgba(255,255,255,.16);color:#fff;font:600 14px Overpass,sans-serif;cursor:pointer}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
+.day{border:0;border-radius:14px;padding:10px 2px 8px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer;font-family:inherit;position:relative;min-height:74px}
+.day b{display:block;font-size:13px;font-weight:600;opacity:.9}
+.day strong{display:block;font-size:24px;line-height:1.1;font-weight:800}
+.day i{font-style:normal;display:inline-block;min-width:22px;margin-top:4px;padding:0 6px;border-radius:99px;font-size:13px;font-weight:800;background:rgba(255,255,255,.22)}
+.day.sel{background:var(--hi);color:var(--hiInk)}
+.day.sel i{background:var(--hiInk);color:var(--hi)}
+.day.istoday:not(.sel){outline:2px solid rgba(255,255,255,.7);outline-offset:-2px}
+.sheet{background:var(--sheet);border-radius:20px;padding:clamp(16px,3vw,26px);box-shadow:0 18px 40px rgba(0,0,30,.28)}
+.sheethead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.sheethead h2{margin:0;font-size:24px;line-height:1.1;font-weight:800}
+.sheethead small{display:block;color:var(--soft);font-size:14px;font-weight:400;margin-top:4px}
+.add{border:0;background:var(--hi);color:var(--hiInk);font:800 16px Overpass,sans-serif;padding:0 20px;height:48px;border-radius:14px;cursor:pointer;box-shadow:0 3px 0 #c9a200}
+.list{list-style:none;margin:0;padding:0}
+.v{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.v.done .vbody{opacity:.55}.v.done .nm{text-decoration:line-through}
+.tm{font-weight:800;font-size:18px;color:var(--cob);white-space:nowrap;padding-top:2px}
+.tm.none{color:var(--soft);font-size:14px;font-weight:600}
+.nm{font-weight:800;font-size:19px;line-height:1.2;overflow-wrap:anywhere}
+.meta{color:var(--soft);font-size:14px;margin-top:2px;overflow-wrap:anywhere}
+.ph{font-size:17px;font-weight:600;margin-top:4px;white-space:nowrap}
+.ph a{color:var(--cob);text-decoration:none}
+.note{margin-top:4px;font-size:15px;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--done);color:var(--soft);margin-top:6px}
+.tag.me{background:rgba(255,210,31,.3);color:var(--ink)}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.acts button,.acts a{font:600 14px Overpass,sans-serif;border:1px solid var(--line);background:none;color:var(--ink);border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.acts .call{background:var(--cob);color:#fff;border-color:var(--cob)}
+.acts .del{color:var(--red)}
+.empty{text-align:center;color:var(--soft);padding:34px 10px;border-top:1px solid var(--line)}
+.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:4px}
+.status{color:#fff;font-size:14px;margin-top:12px;opacity:.9;min-height:20px}
+.ov{position:fixed;inset:0;background:rgba(5,10,30,.55);display:none;align-items:flex-end;justify-content:center;z-index:9;padding:10px}
+.ov.open{display:flex}
+form{background:var(--sheet);color:var(--ink);width:100%;max-width:520px;border-radius:20px;padding:20px;max-height:calc(100vh - 20px);overflow:auto}
+@media(min-width:601px){.ov{align-items:center}}
+form h3{margin:0 0 12px;font-size:22px;font-weight:800}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+input,select,textarea{width:100%;font:16px Overpass,sans-serif;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--field);color:var(--ink);min-height:46px}
+textarea{min-height:70px;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--hi);outline-offset:1px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.picks{display:flex;flex-wrap:wrap;gap:6px}
+.picks button{font:600 14px Overpass,sans-serif;border:1px solid var(--line);background:none;color:var(--ink);border-radius:10px;min-height:42px;padding:0 10px;cursor:pointer}
+.picks button[aria-pressed=true]{background:var(--hi);color:var(--hiInk);border-color:var(--hi)}
+.fbtns{display:flex;gap:8px;margin-top:18px}
+.fbtns button{flex:1;height:48px;border-radius:14px;font:800 16px Overpass,sans-serif;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
+.fbtns .save{background:var(--cob);color:#fff;border-color:var(--cob)}
+.setup p{margin:0 0 6px;color:var(--soft);font-size:15px}.link{background:none;border:0;color:#fff;text-decoration:underline;font:600 14px Overpass,sans-serif;cursor:pointer;padding:8px 0;min-height:40px}
+.err{color:var(--red);font-size:14px;min-height:18px;margin-top:8px}
+@media(max-width:600px){.day{padding:8px 0 6px;min-height:66px}.day strong{font-size:20px}.day b{font-size:12px}.v{grid-template-columns:68px minmax(0,1fr);gap:8px}.tm{font-size:15px}}
+@media(prefers-reduced-motion:no-preference){.v.new{animation:pop .5s ease}@keyframes pop{from{background:rgba(255,210,31,.35)}to{background:transparent}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Site visits</h1><p id="hello">Shared board — both of you see every visit</p></div>
+    <div class="who" role="group" aria-label="Show">
+      <button id="fAll" aria-pressed="true">All</button>
+      <button id="fMe" aria-pressed="false">Mine</button>
+      <button id="fOther" aria-pressed="false">Others</button>
+    </div>
+  </header>
+  <div class="weekbar">
+    <button class="nav" id="prev" aria-label="Previous week">‹</button>
+    <span id="range"></span>
+    <button class="today" id="goToday">Today</button>
+    <button class="nav" id="next" aria-label="Next week">›</button>
+  </div>
+  <div class="days" id="days"></div>
+  <section class="sheet">
+    <div class="sheethead">
+      <h2 id="dayTitle">Today<small id="daySub"></small></h2>
+      <button class="add" id="addBtn">+ Add site visit</button>
+    </div>
+    <ul class="list" id="list"><li class="empty"><b>Loading…</b></li></ul>
+  </section>
+  <div class="status" id="status"></div>
+  <button class="link" id="refresh">Refresh now</button> · <button class="link" id="switchUser">Change name / PIN</button>
+</div>
+
+<div class="ov" id="ov">
+  <form id="f" autocomplete="off">
+    <h3 id="fTitle">New site visit</h3>
+    <label for="iName">Customer name</label>
+    <input id="iName" required maxlength="80" placeholder="e.g. Ramesh">
+    <label for="iPhone">Phone number</label>
+    <input id="iPhone" required type="tel" inputmode="tel" maxlength="20" placeholder="98xxxxxxxx">
+    <label>Which day</label>
+    <div class="picks" id="picks"></div>
+    <div class="row2">
+      <div><label for="iDate">Or pick a date</label><input id="iDate" type="date" required></div>
+      <div><label for="iTime">Time (optional)</label><input id="iTime" type="time"></div>
+    </div>
+    <label for="iPlace">Site / location (optional)</label>
+    <input id="iPlace" maxlength="100" placeholder="e.g. Idigarai layout, Saravanampatti">
+    <label for="iNote">Note (optional)</label>
+    <textarea id="iNote" maxlength="400" placeholder="Budget, requirement, who will take them…"></textarea>
+    <div class="err" id="fErr"></div>
+    <div class="fbtns"><button type="button" id="cancel">Cancel</button><button type="submit" class="save" id="saveBtn">Save visit</button></div>
+  </form>
+</div>
+
+
+<div class="ov" id="setupOv">
+  <form id="sf" class="setup" autocomplete="off">
+    <h3>Open the site visit board</h3>
+    <p>Enter your name and the PIN. This phone will remember them.</p>
+    <label for="sName">Your name</label>
+    <input id="sName" required maxlength="30" placeholder="e.g. Bright">
+    <label for="sPin">PIN</label>
+    <input id="sPin" required type="password" inputmode="numeric" maxlength="20" placeholder="PIN shared by Bright">
+    <div id="sUrlBox" hidden><label for="sUrl">Google Script link (one time)</label>
+    <input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="err" id="sErr"></div>
+    <div class="fbtns"><button type="submit" class="save" id="sBtn">Open board</button></div>
+  </form>
+</div>
+<script>
+{
+// After deploying the Apps Script, paste its /exec link here so nobody has to type it.
+const API_URL = "";
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DOWL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const todayK=()=>key(new Date());
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+
+let url=API_URL||store.get('sv_url'),pin=store.get('sv_pin'),myName=store.get('sv_name');
+let start=new Date();start.setHours(0,0,0,0);
+let sel=todayK(),filter='all',visits=[],busy=false;
+let editId=null,confirmDel=null,lastAdded=null,poll=null;
+try{visits=JSON.parse(store.get('sv_cache')||'[]')}catch(e){visits=[]}
+
+const same=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+const isMine=v=>same(v.by,myName);
+function weekDays(){return Array.from({length:7},(_,i)=>addDays(start,i))}
+function shown(){return visits.filter(v=>filter==='all'||(filter==='me'?isMine(v):!isMine(v)))}
+function say(t){$('status').textContent=t}
+
+// ---------- server ----------
+async function api(action,visit){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({app:'visits',pin,action,visit})});
+  const d=await r.json();if(!d.ok)throw new Error(d.error||'failed');return d;
+}
+async function load(quiet){
+  if(!url||!pin)return;
+  if(!quiet)say('Syncing…');
+  try{
+    const r=await fetch(url+'?app=visits&pin='+encodeURIComponent(pin)+'&t='+Date.now());
+    const d=await r.json();
+    if(!d.ok){if(d.error==='pin'){showSetup('Wrong PIN. Please check with Bright.');}else say('Sync problem: '+d.error);return}
+    if(busy)return;
+    visits=(d.visits||[]).filter(v=>/^\d{4}-\d\d-\d\d$/.test(v.date)).map(v=>({...v,by:v.addedBy,done:v.done===true||v.done==='true'}));
+    store.set('sv_cache',JSON.stringify(visits));
+    say('Up to date · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));
+    render();
+  }catch(e){say('No connection — showing last saved list')}
+}
+const toRow=v=>({id:v.id,date:v.date,time:v.time||'',name:v.name,phone:v.phone,place:v.place||'',note:v.note||'',addedBy:v.by||'',done:v.done?'true':'false',created:v.created||Date.now()});
+async function save(action,v,undo){
+  busy=true;render();
+  try{await api(action,toRow(v));busy=false;store.set('sv_cache',JSON.stringify(visits));load(true)}
+  catch(e){busy=false;undo();render();say(e.message==='pin'?'Wrong PIN.':'Could not save — check internet and try again.')}
+}
+
+// ---------- render ----------
+function renderDays(){
+  const ds=weekDays(),list=shown(),tk=todayK();
+  $('range').textContent=ds[0].getDate()+' '+MON[ds[0].getMonth()]+' – '+ds[6].getDate()+' '+MON[ds[6].getMonth()];
+  $('days').innerHTML=ds.map(d=>{const k=key(d);const n=list.filter(v=>v.date===k).length;
+    return `<button class="day${k===sel?' sel':''}${k===tk?' istoday':''}" data-k="${k}" aria-pressed="${k===sel}"><b>${k===tk?'Today':DOW[d.getDay()]}</b><strong>${d.getDate()}</strong><i>${n}</i></button>`}).join('');
+}
+function label(k){const d=parse(k),tk=todayK(),tm=key(addDays(new Date(),1));return k===tk?'Today':k===tm?'Tomorrow':DOWL[d.getDay()]}
+const waNum=t=>{const d=t.replace(/\D/g,'');return d.length===10?'91'+d:d};
+function fmtTime(t){const [h,m]=String(t).split(':').map(Number);if(isNaN(h))return t;return ((h%12)||12)+':'+pad(m||0)+(h<12?' am':' pm')}
+function renderList(){
+  const d=parse(sel);
+  $('dayTitle').innerHTML=esc(label(sel)+' site visits')+`<small>${esc(DOWL[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear())}</small>`;
+  const items=shown().filter(v=>v.date===sel).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')||(a.created-b.created));
+  if(!items.length){$('list').innerHTML=`<li class="empty"><b>No site visits on this day</b>${filter==='all'?'Tap “+ Add site visit” after a call to put one here.':'Try “All” to see everyone’s visits.'}</li>`;return}
+  $('list').innerHTML=items.map(v=>{
+    const mine=isMine(v),who=mine?'Added by you':'Added by '+(v.by||'your friend');
+    const tel=String(v.phone||'').replace(/[^\d+]/g,'');const t=v.time?fmtTime(v.time):'';
+    return `<li class="v${v.done?' done':''}${v.id===lastAdded?' new':''}">
+      <div class="tm${t?'':' none'}">${t?esc(t):'Any time'}</div>
+      <div><div class="vbody"><div class="nm">${esc(v.name)}</div>
+        <div class="ph"><a href="tel:${esc(tel)}">${esc(v.phone)}</a></div>
+        ${v.place?`<div class="meta">📍 ${esc(v.place)}</div>`:''}
+        ${v.note?`<div class="note">${esc(v.note)}</div>`:''}
+        <span class="tag${mine?' me':''}">${esc(who)}</span>${v.done?' <span class="tag">Visit done</span>':''}</div>
+        <div class="acts">
+          <a class="call" href="tel:${esc(tel)}">Call</a>
+          <a href="https://wa.me/${esc(waNum(tel))}" target="_blank" rel="noopener">WhatsApp</a>
+          <button data-a="done" data-id="${esc(v.id)}"${busy?' disabled':''}>${v.done?'Mark not done':'Mark done'}</button>
+          <button data-a="edit" data-id="${esc(v.id)}">Edit</button>
+          <button class="del" data-a="del" data-id="${esc(v.id)}"${busy?' disabled':''}>${confirmDel===v.id?'Tap again to delete':'Delete'}</button>
+        </div></div></li>`}).join('');
+}
+function render(){renderDays();renderList();$('hello').textContent=myName?'Hi '+myName+' — you and your friend see every visit here':'Shared board — both of you see every visit'}
+
+// ---------- day strip & filters ----------
+$('days').addEventListener('click',e=>{const b=e.target.closest('.day');if(!b)return;sel=b.dataset.k;confirmDel=null;render()});
+$('prev').onclick=()=>{start=addDays(start,-7);sel=key(start);render()};
+$('next').onclick=()=>{start=addDays(start,7);sel=key(start);render()};
+$('goToday').onclick=()=>{start=new Date();start.setHours(0,0,0,0);sel=todayK();render()};
+for(const [id,f] of [['fAll','all'],['fMe','me'],['fOther','other']])$(id).onclick=()=>{filter=f;for(const x of ['fAll','fMe','fOther'])$(x).setAttribute('aria-pressed',x===id);render()};
+$('refresh').onclick=()=>load();
+
+// ---------- list actions ----------
+$('list').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-a]');if(!b||busy)return;const v=visits.find(x=>x.id===b.dataset.id);if(!v)return;
+  if(b.dataset.a==='edit'){openForm(v);return}
+  if(b.dataset.a==='del'){
+    if(confirmDel!==v.id){confirmDel=v.id;renderList();setTimeout(()=>{if(confirmDel===v.id){confirmDel=null;renderList()}},4000);return}
+    confirmDel=null;const before=visits;visits=visits.filter(x=>x.id!==v.id);save('delete',v,()=>{visits=before});return}
+  if(b.dataset.a==='done'){const nv={...v,done:!v.done},before=visits;visits=visits.map(x=>x.id===v.id?nv:x);save('update',nv,()=>{visits=before})}
+});
+
+// ---------- add / edit form ----------
+function renderPicks(){const cur=$('iDate').value;const base=new Date();base.setHours(0,0,0,0);
+  $('picks').innerHTML=Array.from({length:7},(_,i)=>addDays(base,i)).map((d,i)=>{const k=key(d);
+    return `<button type="button" data-k="${k}" aria-pressed="${k===cur}">${i===0?'Today':i===1?'Tomorrow':DOW[d.getDay()]+' '+d.getDate()}</button>`}).join('')}
+$('picks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('iDate').value=b.dataset.k;renderPicks()});
+$('iDate').addEventListener('input',renderPicks);
+function openForm(v){
+  editId=v?v.id:null;$('fTitle').textContent=v?'Edit site visit':'New site visit';$('saveBtn').textContent=v?'Save changes':'Save visit';
+  $('iName').value=v?.name||'';$('iPhone').value=v?.phone||'';$('iDate').value=v?.date||sel;$('iTime').value=v?.time||'';
+  $('iPlace').value=v?.place||'';$('iNote').value=v?.note||'';$('fErr').textContent='';
+  renderPicks();$('ov').classList.add('open');setTimeout(()=>$('iName').focus(),50);
+}
+const closeForm=()=>{$('ov').classList.remove('open');editId=null};
+$('addBtn').onclick=()=>openForm(null);
+$('cancel').onclick=closeForm;
+$('ov').addEventListener('click',e=>{if(e.target===$('ov'))closeForm()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('ov').classList.contains('open'))closeForm()});
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();
+  const name=$('iName').value.trim(),phone=$('iPhone').value.trim(),date=$('iDate').value;
+  if(!name||!phone||!date){$('fErr').textContent='Please fill name, number and day.';return}
+  if(phone.replace(/\D/g,'').length<6){$('fErr').textContent='That number looks too short.';return}
+  const body={name,phone,date,time:$('iTime').value||'',place:$('iPlace').value.trim(),note:$('iNote').value.trim()};
+  const before=visits;let v;
+  if(editId){const old=visits.find(x=>x.id===editId);v={...old,...body};visits=visits.map(x=>x.id===editId?v:x);save('update',v,()=>{visits=before})}
+  else{v={...body,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),by:myName,done:false,created:Date.now()};lastAdded=v.id;visits=[...visits,v];save('add',v,()=>{visits=before})}
+  const d=parse(date);if(d<start||d>addDays(start,6))start=d;
+  sel=date;closeForm();render();
+});
+
+// ---------- setup (name + PIN) ----------
+function showSetup(msg){
+  $('sName').value=myName;$('sPin').value='';$('sErr').textContent=msg||'';
+  $('sUrlBox').hidden=!!API_URL;if(!API_URL)$('sUrl').value=url;
+  $('setupOv').classList.add('open');setTimeout(()=>$((myName?'sPin':'sName')).focus(),50);
+}
+$('switchUser').onclick=()=>showSetup('');
+$('sf').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const n=$('sName').value.trim(),p=$('sPin').value.trim(),u=API_URL||$('sUrl').value.trim();
+  if(!n||!p){$('sErr').textContent='Please enter your name and PIN.';return}
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){$('sErr').textContent='Please paste the Google Script link that ends with /exec.';return}
+  $('sBtn').disabled=true;$('sErr').textContent='Checking…';
+  try{
+    const r=await fetch(u+'?app=visits&pin='+encodeURIComponent(p)+'&t='+Date.now());const d=await r.json();
+    if(!d.ok){$('sErr').textContent=d.error==='pin'?'Wrong PIN.':'Problem: '+d.error;return}
+    myName=n;pin=p;url=u;store.set('sv_name',n);store.set('sv_pin',p);if(!API_URL)store.set('sv_url',u);
+    $('setupOv').classList.remove('open');load();
+  }catch(err){$('sErr').textContent='Could not reach the Google Sheet. Check internet and the link.'}
+  finally{$('sBtn').disabled=false}
+});
+
+// ---------- start ----------
+render();
+if(!url||!pin||!myName)showSetup('');else load();
+poll=setInterval(()=>{if(document.visibilityState==='visible'&&!busy&&!$('ov').classList.contains('open'))load(true)},20000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load(true)});
+}
+</script>
+</body>
+</html>
