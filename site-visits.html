@@ -76,6 +76,15 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 .fbtns button{flex:1;height:48px;border-radius:14px;font:800 16px Overpass,sans-serif;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
 .fbtns .save{background:var(--cob);color:#fff;border-color:var(--cob)}
 .setup p{margin:0 0 6px;color:var(--soft);font-size:15px}.link{background:none;border:0;color:#fff;text-decoration:underline;font:600 14px Overpass,sans-serif;cursor:pointer;padding:8px 0;min-height:40px}
+.areas{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scroll-snap-type:x proximity;scrollbar-width:none}
+.areas::-webkit-scrollbar{display:none}
+.areas button{flex:none;scroll-snap-align:start;border:0;border-radius:99px;min-height:40px;padding:0 14px;background:rgba(255,255,255,.14);color:#fff;font:600 14px Overpass,sans-serif;cursor:pointer;white-space:nowrap}
+.areas button i{font-style:normal;margin-inline-start:6px;opacity:.8}
+.areas button[aria-pressed=true]{background:#fff;color:#1f3fbf}
+.area{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.01em;color:var(--cob);background:rgba(31,63,191,.1);border-radius:6px;padding:1px 8px;margin-bottom:4px}
+.hbtns{display:flex;gap:8px;flex-wrap:wrap}
+.share{border:1px solid var(--line);background:none;color:var(--ink);font:600 15px Overpass,sans-serif;padding:0 14px;height:48px;border-radius:14px;cursor:pointer}
+.req{color:var(--red)}
 .err{color:var(--red);font-size:14px;min-height:18px;margin-top:8px}
 @media(max-width:600px){.day{padding:8px 0 6px;min-height:66px}.day strong{font-size:20px}.day b{font-size:12px}.v{grid-template-columns:68px minmax(0,1fr);gap:8px}.tm{font-size:15px}}
 @media(prefers-reduced-motion:no-preference){.v.new{animation:pop .5s ease}@keyframes pop{from{background:rgba(255,210,31,.35)}to{background:transparent}}}
@@ -98,10 +107,11 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
     <button class="nav" id="next" aria-label="Next week">›</button>
   </div>
   <div class="days" id="days"></div>
+  <div class="areas" id="areaBar" role="group" aria-label="Area"></div>
   <section class="sheet">
     <div class="sheethead">
       <h2 id="dayTitle">Today<small id="daySub"></small></h2>
-      <button class="add" id="addBtn">+ Add site visit</button>
+      <div class="hbtns"><button class="share" id="shareDay">Share list</button><button class="add" id="addBtn">+ Add site visit</button></div>
     </div>
     <ul class="list" id="list"><li class="empty"><b>Loading…</b></li></ul>
   </section>
@@ -112,18 +122,21 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
 <div class="ov" id="ov">
   <form id="f" autocomplete="off">
     <h3 id="fTitle">New site visit</h3>
-    <label for="iName">Customer name</label>
+    <label>Area <span class="req">*</span></label>
+    <div class="picks" id="areaPicks"></div>
+    <div id="otherBox" hidden><input id="iArea" list="areaList" maxlength="60" placeholder="Type area name"><datalist id="areaList"></datalist></div>
+    <label for="iName">Customer name <span class="req">*</span></label>
     <input id="iName" required maxlength="80" placeholder="e.g. Ramesh">
-    <label for="iPhone">Phone number</label>
+    <label for="iPhone">Phone number <span class="req">*</span></label>
     <input id="iPhone" required type="tel" inputmode="tel" maxlength="20" placeholder="98xxxxxxxx">
-    <label>Which day</label>
+    <label>Site visit time <span class="req">*</span></label>
+    <div class="picks" id="timePicks"></div>
+    <input id="iTime" type="time" aria-label="Or set exact time" style="margin-top:6px">
+    <label>Which day <span class="req">*</span></label>
     <div class="picks" id="picks"></div>
-    <div class="row2">
-      <div><label for="iDate">Or pick a date</label><input id="iDate" type="date" required></div>
-      <div><label for="iTime">Time (optional)</label><input id="iTime" type="time"></div>
-    </div>
-    <label for="iPlace">Site / location (optional)</label>
-    <input id="iPlace" maxlength="100" placeholder="e.g. Idigarai layout, Saravanampatti">
+    <input id="iDate" type="date" required aria-label="Or pick a date" style="margin-top:6px">
+    <label for="iPlace">Landmark / plot (optional)</label>
+    <input id="iPlace" maxlength="100" placeholder="e.g. Near temple, plot 12">
     <label for="iNote">Note (optional)</label>
     <textarea id="iNote" maxlength="400" placeholder="Budget, requirement, who will take them…"></textarea>
     <div class="err" id="fErr"></div>
@@ -163,14 +176,18 @@ const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}}
 
 let pin=store.get('sv_pin'),myName=store.get('sv_name');
 let start=new Date();start.setHours(0,0,0,0);
-let sel=todayK(),filter='all',visits=[],busy=false;
+let sel=todayK(),filter='all',visits=[],busy=false,areaF=store.get('sv_area')||'',formArea='';
+let MAIN=['Idigarai','Kalapatti','Saravanampatti','Sulur','Vadavalli','Karamadai','Mettupalayam','Pannimadai','Thondamuthur','Veerappandi Pirivu'],OTHER=[];
+try{const a=JSON.parse(store.get('sv_areas')||'null');if(a&&a.main&&a.main.length){MAIN=a.main;OTHER=a.other||[]}}catch(e){}
+const TIMES=['09:00','10:00','11:00','12:00','14:00','15:00','16:00','17:00'];
 let editId=null,confirmDel=null,lastAdded=null,poll=null;
 try{visits=JSON.parse(store.get('sv_cache')||'[]')}catch(e){visits=[]}
 
 const same=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
 const isMine=v=>same(v.by,myName);
 function weekDays(){return Array.from({length:7},(_,i)=>addDays(start,i))}
-function shown(){return visits.filter(v=>filter==='all'||(filter==='me'?isMine(v):!isMine(v)))}
+function byWho(){return visits.filter(v=>filter==='all'||(filter==='me'?isMine(v):!isMine(v)))}
+function shown(){return byWho().filter(v=>!areaF||same(v.area,areaF))}
 function say(t){$('status').textContent=t}
 
 // ---------- server ----------
@@ -180,6 +197,7 @@ async function api(action,visit){
     :await fetch(API+'/visits',{method:'POST',headers:{'X-Pin':pin,'Content-Type':'application/json'},body:JSON.stringify({visit})});
   const d=await r.json();if(!d.ok)throw new Error(d.error||'failed');return d;
 }
+async function loadAreas(){try{const r=await fetch(API+'/visits/areas',{headers:{'X-Pin':pin}});const d=await r.json();if(d.ok&&d.main&&d.main.length){MAIN=d.main;OTHER=d.other||[];store.set('sv_areas',JSON.stringify({main:MAIN,other:OTHER}));render()}}catch(e){}}
 const getVisits=p=>fetch(API+'/visits',{headers:{'X-Pin':p},cache:'no-store'}).then(r=>r.json());
 const pinMsg=e=>e==='locked'?'Too many wrong PINs. Wait 15 minutes and try again.':'Wrong PIN. Please check with Bright.';
 async function load(quiet){
@@ -195,7 +213,7 @@ async function load(quiet){
     render();
   }catch(e){say('No connection — showing last saved list')}
 }
-const toRow=v=>({id:v.id,date:v.date,time:v.time||'',name:v.name,phone:v.phone,place:v.place||'',note:v.note||'',by:v.by||'',done:!!v.done,created:v.created||Date.now()});
+const toRow=v=>({id:v.id,area:v.area||'',date:v.date,time:v.time||'',name:v.name,phone:v.phone,place:v.place||'',note:v.note||'',by:v.by||'',done:!!v.done,created:v.created||Date.now()});
 async function save(action,v,undo){
   busy=true;render();
   try{await api(action,toRow(v));busy=false;store.set('sv_cache',JSON.stringify(visits));load(true)}
@@ -209,12 +227,21 @@ function renderDays(){
   $('days').innerHTML=ds.map(d=>{const k=key(d);const n=list.filter(v=>v.date===k).length;
     return `<button class="day${k===sel?' sel':''}${k===tk?' istoday':''}" data-k="${k}" aria-pressed="${k===sel}"><b>${k===tk?'Today':DOW[d.getDay()]}</b><strong>${d.getDate()}</strong><i>${n}</i></button>`}).join('');
 }
+function renderAreas(){
+  const dayList=byWho().filter(v=>v.date===sel);
+  const extra=[...new Set(visits.map(v=>v.area).filter(a=>a&&!MAIN.some(m=>same(m,a))))];
+  const names=[...MAIN,...extra];
+  if(areaF&&!names.some(n=>same(n,areaF)))names.push(areaF);
+  const cnt=a=>dayList.filter(v=>same(v.area,a)).length;
+  $('areaBar').innerHTML=`<button data-a="" aria-pressed="${!areaF}">All areas<i>${dayList.length}</i></button>`+
+    names.map(n=>`<button data-a="${esc(n)}" aria-pressed="${same(n,areaF)}">${esc(n)}${cnt(n)?`<i>${cnt(n)}</i>`:''}</button>`).join('');
+}
 function label(k){const d=parse(k),tk=todayK(),tm=key(addDays(new Date(),1));return k===tk?'Today':k===tm?'Tomorrow':DOWL[d.getDay()]}
 const waNum=t=>{const d=t.replace(/\D/g,'');return d.length===10?'91'+d:d};
 function fmtTime(t){const [h,m]=String(t).split(':').map(Number);if(isNaN(h))return t;return ((h%12)||12)+':'+pad(m||0)+(h<12?' am':' pm')}
 function renderList(){
   const d=parse(sel);
-  $('dayTitle').innerHTML=esc(label(sel)+' site visits')+`<small>${esc(DOWL[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear())}</small>`;
+  $('dayTitle').innerHTML=esc(label(sel)+(areaF?' · '+areaF:'')+' site visits')+`<small>${esc(DOWL[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear())}</small>`;
   const items=shown().filter(v=>v.date===sel).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')||(a.created-b.created));
   if(!items.length){$('list').innerHTML=`<li class="empty"><b>No site visits on this day</b>${filter==='all'?'Tap “+ Add site visit” after a call to put one here.':'Try “All” to see everyone’s visits.'}</li>`;return}
   $('list').innerHTML=items.map(v=>{
@@ -222,7 +249,7 @@ function renderList(){
     const tel=String(v.phone||'').replace(/[^\d+]/g,'');const t=v.time?fmtTime(v.time):'';
     return `<li class="v${v.done?' done':''}${v.id===lastAdded?' new':''}">
       <div class="tm${t?'':' none'}">${t?esc(t):'Any time'}</div>
-      <div><div class="vbody"><div class="nm">${esc(v.name)}</div>
+      <div><div class="vbody">${v.area?`<span class="area">${esc(v.area)}</span>`:''}<div class="nm">${esc(v.name)}</div>
         <div class="ph"><a href="tel:${esc(tel)}">${esc(v.phone)}</a></div>
         ${v.place?`<div class="meta">📍 ${esc(v.place)}</div>`:''}
         ${v.note?`<div class="note">${esc(v.note)}</div>`:''}
@@ -231,11 +258,21 @@ function renderList(){
           <a class="call" href="tel:${esc(tel)}">Call</a>
           <a href="https://wa.me/${esc(waNum(tel))}" target="_blank" rel="noopener">WhatsApp</a>
           <button data-a="done" data-id="${esc(v.id)}"${busy?' disabled':''}>${v.done?'Mark not done':'Mark done'}</button>
+          <button data-a="share" data-id="${esc(v.id)}">Share</button>
           <button data-a="edit" data-id="${esc(v.id)}">Edit</button>
           <button class="del" data-a="del" data-id="${esc(v.id)}"${busy?' disabled':''}>${confirmDel===v.id?'Tap again to delete':'Delete'}</button>
         </div></div></li>`}).join('');
 }
-function render(){renderDays();renderList();$('hello').textContent=myName?'Hi '+myName+' — you and your friend see every visit here':'Shared board — both of you see every visit'}
+function visitText(v){const d=parse(v.date);
+  return ['🏠 Site visit'+(v.area?' – '+v.area:''),'👤 '+v.name,'📞 '+v.phone,'🕐 '+(v.time?fmtTime(v.time):'Any time')+', '+DOWL[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()],
+    v.place?'📍 '+v.place:'',v.note?'📝 '+v.note:''].filter(Boolean).join('\n')}
+window.__shared=[];function shareText(t){window.__shared.push(t);if(navigator.share){navigator.share({text:t}).catch(()=>{});return}window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank')}
+$('shareDay').onclick=()=>{const d=parse(sel);
+  const items=shown().filter(v=>v.date===sel).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+  if(!items.length){say('No visits to share on this day.');return}
+  const head='🗓 Site visits – '+DOWL[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+(areaF?' – '+areaF:'');
+  shareText(head+'\n\n'+items.map((v,i)=>(i+1)+'. '+(v.time?fmtTime(v.time):'Any time')+(v.area&&!areaF?' · '+v.area:'')+'\n   '+v.name+' – '+v.phone+(v.place?'\n   📍 '+v.place:'')).join('\n\n'))};
+function render(){renderDays();renderAreas();renderList();$('hello').textContent=myName?'Hi '+myName+' — you and your friend see every visit here':'Shared board — both of you see every visit'}
 
 // ---------- day strip & filters ----------
 $('days').addEventListener('click',e=>{const b=e.target.closest('.day');if(!b)return;sel=b.dataset.k;confirmDel=null;render()});
@@ -244,11 +281,13 @@ $('next').onclick=()=>{start=addDays(start,7);sel=key(start);render()};
 $('goToday').onclick=()=>{start=new Date();start.setHours(0,0,0,0);sel=todayK();render()};
 for(const [id,f] of [['fAll','all'],['fMe','me'],['fOther','other']])$(id).onclick=()=>{filter=f;for(const x of ['fAll','fMe','fOther'])$(x).setAttribute('aria-pressed',x===id);render()};
 $('refresh').onclick=()=>load();
+$('areaBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;areaF=b.dataset.a;store.set('sv_area',areaF);render()});
 
 // ---------- list actions ----------
 $('list').addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b||busy)return;const v=visits.find(x=>x.id===b.dataset.id);if(!v)return;
   if(b.dataset.a==='edit'){openForm(v);return}
+  if(b.dataset.a==='share'){shareText(visitText(v));return}
   if(b.dataset.a==='del'){
     if(confirmDel!==v.id){confirmDel=v.id;renderList();setTimeout(()=>{if(confirmDel===v.id){confirmDel=null;renderList()}},4000);return}
     confirmDel=null;const before=visits;visits=visits.filter(x=>x.id!==v.id);save('delete',v,()=>{visits=before});return}
@@ -261,23 +300,44 @@ function renderPicks(){const cur=$('iDate').value;const base=new Date();base.set
     return `<button type="button" data-k="${k}" aria-pressed="${k===cur}">${i===0?'Today':i===1?'Tomorrow':DOW[d.getDay()]+' '+d.getDate()}</button>`}).join('')}
 $('picks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('iDate').value=b.dataset.k;renderPicks()});
 $('iDate').addEventListener('input',renderPicks);
+function renderAreaPicks(){
+  const isOther=formArea&&!MAIN.some(m=>same(m,formArea));
+  $('areaPicks').innerHTML=MAIN.map(n=>`<button type="button" data-a="${esc(n)}" aria-pressed="${same(n,formArea)}">${esc(n)}</button>`).join('')+
+    `<button type="button" data-a="__other" aria-pressed="${!!(isOther||!$('otherBox').hidden)}">Other area</button>`;
+}
+$('areaPicks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.a==='__other'){$('otherBox').hidden=false;formArea=$('iArea').value.trim();renderAreaPicks();$('iArea').focus();return}
+  formArea=b.dataset.a;$('otherBox').hidden=true;renderAreaPicks()});
+$('iArea').addEventListener('input',()=>{formArea=$('iArea').value.trim()});
+function renderTimePicks(){const cur=$('iTime').value;$('timePicks').innerHTML=TIMES.map(t=>`<button type="button" data-t="${t}" aria-pressed="${t===cur}">${fmtTime(t)}</button>`).join('')}
+$('timePicks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('iTime').value=b.dataset.t;renderTimePicks()});
+$('iTime').addEventListener('input',renderTimePicks);
 function openForm(v){
   editId=v?v.id:null;$('fTitle').textContent=v?'Edit site visit':'New site visit';$('saveBtn').textContent=v?'Save changes':'Save visit';
   $('iName').value=v?.name||'';$('iPhone').value=v?.phone||'';$('iDate').value=v?.date||sel;$('iTime').value=v?.time||'';
   $('iPlace').value=v?.place||'';$('iNote').value=v?.note||'';$('fErr').textContent='';
-  renderPicks();$('ov').classList.add('open');setTimeout(()=>$('iName').focus(),50);
+  formArea=v?(v.area||''):(areaF||'');const other=formArea&&!MAIN.some(m=>same(m,formArea));
+  $('otherBox').hidden=!other;$('iArea').value=other?formArea:'';
+  $('areaList').innerHTML=OTHER.map(n=>`<option value="${esc(n)}">`).join('');
+  renderAreaPicks();renderTimePicks();renderPicks();$('ov').classList.add('open');
 }
 const closeForm=()=>{$('ov').classList.remove('open');editId=null};
 $('addBtn').onclick=()=>openForm(null);
 $('cancel').onclick=closeForm;
 $('ov').addEventListener('click',e=>{if(e.target===$('ov'))closeForm()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('ov').classList.contains('open'))closeForm()});
+$('f').addEventListener('click',e=>{if(e.target.closest('.picks button'))$('fErr').textContent=''});
+$('f').addEventListener('input',()=>{$('fErr').textContent=''});
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
   const name=$('iName').value.trim(),phone=$('iPhone').value.trim(),date=$('iDate').value;
-  if(!name||!phone||!date){$('fErr').textContent='Please fill name, number and day.';return}
+  const time=$('iTime').value,area=formArea.trim();
+  if(!area){$('fErr').textContent='Please choose the area.';return}
+  if(!name||!phone){$('fErr').textContent='Please fill name and number.';return}
+  if(!time){$('fErr').textContent='Please choose the site visit time.';return}
+  if(!date){$('fErr').textContent='Please choose the day.';return}
   if(phone.replace(/\D/g,'').length<6){$('fErr').textContent='That number looks too short.';return}
-  const body={name,phone,date,time:$('iTime').value||'',place:$('iPlace').value.trim(),note:$('iNote').value.trim()};
+  const body={area,name,phone,date,time,place:$('iPlace').value.trim(),note:$('iNote').value.trim()};
   const before=visits;let v;
   if(editId){const old=visits.find(x=>x.id===editId);v={...old,...body};visits=visits.map(x=>x.id===editId?v:x);save('update',v,()=>{visits=before})}
   else{v={...body,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),by:myName,done:false,created:Date.now()};lastAdded=v.id;visits=[...visits,v];save('add',v,()=>{visits=before})}
@@ -300,14 +360,14 @@ $('sf').addEventListener('submit',async e=>{
     const d=await getVisits(p);
     if(!d.ok){$('sErr').textContent=(d.error==='pin'||d.error==='locked')?pinMsg(d.error):'Problem connecting. Try again.';return}
     myName=n;pin=p;store.set('sv_name',n);store.set('sv_pin',p);
-    $('setupOv').classList.remove('open');load();
+    $('setupOv').classList.remove('open');load();loadAreas();
   }catch(err){$('sErr').textContent='Could not connect. Check your internet and try again.'}
   finally{$('sBtn').disabled=false}
 });
 
 // ---------- start ----------
 render();
-if(!pin||!myName)showSetup('');else load();
+if(!pin||!myName)showSetup('');else{load();loadAreas()}
 poll=setInterval(()=>{if(document.visibilityState==='visible'&&!busy&&!$('ov').classList.contains('open'))load(true)},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load(true)});
 }
