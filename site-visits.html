@@ -140,16 +140,14 @@ input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{out
     <input id="sName" required maxlength="30" placeholder="e.g. Bright">
     <label for="sPin">PIN</label>
     <input id="sPin" required type="password" inputmode="numeric" maxlength="20" placeholder="PIN shared by Bright">
-    <div id="sUrlBox" hidden><label for="sUrl">Google Script link (one time)</label>
-    <input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec"></div>
     <div class="err" id="sErr"></div>
     <div class="fbtns"><button type="submit" class="save" id="sBtn">Open board</button></div>
   </form>
 </div>
 <script>
 {
-// After deploying the Apps Script, paste its /exec link here so nobody has to type it.
-const API_URL = "";
+// Cloudflare Worker (repo coimbatore-property-monitor, cloudflare/site-visits) — D1 database coimbatore-lead-crm
+const API = "https://coimbatore-site-visits-api.britsingh20.workers.dev";
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -163,7 +161,7 @@ const todayK=()=>key(new Date());
 const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 
-let url=API_URL||store.get('sv_url'),pin=store.get('sv_pin'),myName=store.get('sv_name');
+let pin=store.get('sv_pin'),myName=store.get('sv_name');
 let start=new Date();start.setHours(0,0,0,0);
 let sel=todayK(),filter='all',visits=[],busy=false;
 let editId=null,confirmDel=null,lastAdded=null,poll=null;
@@ -177,28 +175,31 @@ function say(t){$('status').textContent=t}
 
 // ---------- server ----------
 async function api(action,visit){
-  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({app:'visits',pin,action,visit})});
+  const r=action==='delete'
+    ?await fetch(API+'/visits/'+encodeURIComponent(visit.id),{method:'DELETE',headers:{'X-Pin':pin}})
+    :await fetch(API+'/visits',{method:'POST',headers:{'X-Pin':pin,'Content-Type':'application/json'},body:JSON.stringify({visit})});
   const d=await r.json();if(!d.ok)throw new Error(d.error||'failed');return d;
 }
+const getVisits=p=>fetch(API+'/visits',{headers:{'X-Pin':p},cache:'no-store'}).then(r=>r.json());
+const pinMsg=e=>e==='locked'?'Too many wrong PINs. Wait 15 minutes and try again.':'Wrong PIN. Please check with Bright.';
 async function load(quiet){
-  if(!url||!pin)return;
+  if(!pin)return;
   if(!quiet)say('Syncing…');
   try{
-    const r=await fetch(url+'?app=visits&pin='+encodeURIComponent(pin)+'&t='+Date.now());
-    const d=await r.json();
-    if(!d.ok){if(d.error==='pin'){showSetup('Wrong PIN. Please check with Bright.');}else say('Sync problem: '+d.error);return}
+    const d=await getVisits(pin);
+    if(!d.ok){if(d.error==='pin'||d.error==='locked'){showSetup(pinMsg(d.error));}else say('Sync problem — try Refresh');return}
     if(busy)return;
-    visits=(d.visits||[]).filter(v=>/^\d{4}-\d\d-\d\d$/.test(v.date)).map(v=>({...v,by:v.addedBy,done:v.done===true||v.done==='true'}));
+    visits=(d.visits||[]).filter(v=>/^\d{4}-\d\d-\d\d$/.test(v.date));
     store.set('sv_cache',JSON.stringify(visits));
     say('Up to date · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));
     render();
   }catch(e){say('No connection — showing last saved list')}
 }
-const toRow=v=>({id:v.id,date:v.date,time:v.time||'',name:v.name,phone:v.phone,place:v.place||'',note:v.note||'',addedBy:v.by||'',done:v.done?'true':'false',created:v.created||Date.now()});
+const toRow=v=>({id:v.id,date:v.date,time:v.time||'',name:v.name,phone:v.phone,place:v.place||'',note:v.note||'',by:v.by||'',done:!!v.done,created:v.created||Date.now()});
 async function save(action,v,undo){
   busy=true;render();
   try{await api(action,toRow(v));busy=false;store.set('sv_cache',JSON.stringify(visits));load(true)}
-  catch(e){busy=false;undo();render();say(e.message==='pin'?'Wrong PIN.':'Could not save — check internet and try again.')}
+  catch(e){busy=false;undo();render();say(e.message==='pin'||e.message==='locked'?pinMsg(e.message):'Could not save — check internet and try again.')}
 }
 
 // ---------- render ----------
@@ -287,28 +288,26 @@ $('f').addEventListener('submit',e=>{
 // ---------- setup (name + PIN) ----------
 function showSetup(msg){
   $('sName').value=myName;$('sPin').value='';$('sErr').textContent=msg||'';
-  $('sUrlBox').hidden=!!API_URL;if(!API_URL)$('sUrl').value=url;
   $('setupOv').classList.add('open');setTimeout(()=>$((myName?'sPin':'sName')).focus(),50);
 }
 $('switchUser').onclick=()=>showSetup('');
 $('sf').addEventListener('submit',async e=>{
   e.preventDefault();
-  const n=$('sName').value.trim(),p=$('sPin').value.trim(),u=API_URL||$('sUrl').value.trim();
+  const n=$('sName').value.trim(),p=$('sPin').value.trim();
   if(!n||!p){$('sErr').textContent='Please enter your name and PIN.';return}
-  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){$('sErr').textContent='Please paste the Google Script link that ends with /exec.';return}
   $('sBtn').disabled=true;$('sErr').textContent='Checking…';
   try{
-    const r=await fetch(u+'?app=visits&pin='+encodeURIComponent(p)+'&t='+Date.now());const d=await r.json();
-    if(!d.ok){$('sErr').textContent=d.error==='pin'?'Wrong PIN.':'Problem: '+d.error;return}
-    myName=n;pin=p;url=u;store.set('sv_name',n);store.set('sv_pin',p);if(!API_URL)store.set('sv_url',u);
+    const d=await getVisits(p);
+    if(!d.ok){$('sErr').textContent=(d.error==='pin'||d.error==='locked')?pinMsg(d.error):'Problem connecting. Try again.';return}
+    myName=n;pin=p;store.set('sv_name',n);store.set('sv_pin',p);
     $('setupOv').classList.remove('open');load();
-  }catch(err){$('sErr').textContent='Could not reach the Google Sheet. Check internet and the link.'}
+  }catch(err){$('sErr').textContent='Could not connect. Check your internet and try again.'}
   finally{$('sBtn').disabled=false}
 });
 
 // ---------- start ----------
 render();
-if(!url||!pin||!myName)showSetup('');else load();
+if(!pin||!myName)showSetup('');else load();
 poll=setInterval(()=>{if(document.visibilityState==='visible'&&!busy&&!$('ov').classList.contains('open'))load(true)},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')load(true)});
 }

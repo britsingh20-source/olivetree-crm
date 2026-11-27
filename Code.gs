@@ -19,7 +19,6 @@ function getSheet_() {
 }
 
 function doGet(e) {
-  if (e && e.parameter && e.parameter.app === "visits") return visitsGet_(e); // Site Visit Board (SiteVisits.gs)
   const sh = getSheet_();
   const rows = sh.getDataRange().getValues();
   const leads = [];
@@ -38,10 +37,6 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  try { // Site Visit Board (SiteVisits.gs)
-    const peek = JSON.parse(e.postData.contents);
-    if (peek && peek.app === "visits") return visitsPost_(peek);
-  } catch (err) {}
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
