@@ -53,6 +53,10 @@ textarea{min-height:70px}
 .muted{color:var(--muted);font-size:.8rem}
 .empty{color:var(--muted);text-align:center;padding:24px 8px;font-size:.88rem}
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#1d2420;color:#fff;padding:10px 16px;border-radius:10px;font-size:.85rem;display:none;z-index:30}
+.mic{width:100%;padding:14px;font-size:1rem;margin:10px 0 4px;background:#7a2fb8;color:#fff}
+.mic.rec{background:var(--hot);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.75}}
+.ai{background:#f5eefb;border:1px solid #e2d2f2;border-radius:12px;padding:10px 12px;font-size:.85rem;margin-top:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 label.f{display:block;font-size:.74rem;font-weight:700;color:var(--muted);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.03em}
 </style>
@@ -136,6 +140,9 @@ function score(l){
   s -= Math.min((l.attempts||0)*4, 16);
   const ageH = l.createdAt ? (Date.now() - new Date(l.createdAt))/36e5 : 999;
   if (l.stage === 'New' && ageH < 48) { s += 10; why.unshift('fresh lead — call fast'); }
+  if (l.mood === 'Hot') { s += 8; why.push('hot on last call'); }
+  if (l.mood === 'Cold') s -= 8;
+  if (l.objections && l.objections.length) why.push('objection: ' + l.objections[0]);
   if (l.flag === 'Messaged again') { s += 12; why.unshift('messaged again'); }
   if (CLOSED.includes(l.stage)) s = 0;
   s = Math.max(0, Math.min(100, Math.round(s)));
@@ -337,7 +344,7 @@ function openLead(id){
     </div>
     ${l.notes?`<h2>Notes</h2><div style="white-space:pre-wrap;font-size:.88rem">${esc(l.notes)}</div>`:''}
     <h2>History</h2>
-    ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
+    ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${h.mood?`<span class="tag ${h.mood==='Hot'?'red':h.mood==='Warm'?'amb':''}">${esc(h.mood)}</span>`:''}${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
     <div class="row" style="margin-top:16px"><button class="btn" onclick="closeOv()">Close</button></div>`;
   $('logBtn').onclick = () => logCall(l);
   $('editBtn').onclick = () => editLead(l);
@@ -361,7 +368,10 @@ function logCall(l){
   const st = { outcome:'' };
   ['propertyType','bhk','handover','scope','budget','decision','others','area'].forEach(k=>st[k]=l[k]||'');
   const sh = $('leadSheet');
-  sh.innerHTML = `<h3>Call with ${esc(l.name||l.phone)}</h3><p class="muted">Tap what the customer said. Skip what you didn't ask.</p>
+  sh.innerHTML = `<h3>Call with ${esc(l.name||l.phone)}</h3><p class="muted">Speak the call details, or tap what the customer said.</p>
+    <button class="btn mic" id="micBtn">🎤 Speak the call details</button>
+    <div class="muted" id="micHint">Tap, talk in Tamil or English for 10–30 seconds, tap again to finish.</div>
+    <div id="aiBox"></div>
     <div class="q">1. What happened on the call?</div>${chips('outcome', OUTCOMES, '')}
     <div id="ans" hidden>
       <div class="q">2. Where is the property?</div><input id="fArea" placeholder="Area / apartment name" value="${esc(l.areaName||'')}">${chips('area',Q.area,st.area)}
@@ -388,6 +398,53 @@ function logCall(l){
     $('plan').innerHTML = `<b>Next step:</b> ${esc(p.nextAction||'None — lead closed')}<br><span class="muted">Next call: ${p.nextFollowUp?fmtD(p.nextFollowUp):'—'}${p.stage?` · Stage → ${esc(p.stage)}`:''}</span>`;
   };
   st._onchange = showPlan; wireChips(sh, st);
+  const setChip = (k, v) => { st[k] = v; sh.querySelectorAll(`.chips[data-k="${k}"] button`).forEach(x=>x.setAttribute('aria-pressed', x.dataset.o===v)); };
+  const applyAI = (r) => {
+    const f = r.fields || {};
+    const lists = {...Q, outcome: OUTCOMES, lostReason:['Budget too high','Already gave to someone','Doing it themselves','Plan dropped / postponed','Location too far']};
+    Object.keys(lists).forEach(k => { if (f[k] && lists[k].includes(f[k])) setChip(k, f[k]); });
+    if (f.areaName) $('fArea').value = f.areaName;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f.visitDate||'')) $('fVd').value = f.visitDate;
+    if (/^\d{2}:\d{2}$/.test(f.visitTime||'')) $('fVt').value = f.visitTime;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f.callbackDate||'')) $('fCb').value = f.callbackDate;
+    if (f.visitDate && !f.outcome) setChip('outcome','Site visit fixed');
+    if (f.summary) $('fSum').value = f.summary;
+    st.mood = ['Hot','Warm','Cold'].includes(f.mood) ? f.mood : '';
+    st.objections = Array.isArray(f.objections) ? f.objections.filter(Boolean).slice(0,5) : [];
+    st.transcript = r.transcript || '';
+    $('aiBox').innerHTML = `<div class="ai"><b>🤖 Understood:</b> ${esc(r.transcript||'')}<br>
+      ${st.mood?`<span class="tag ${st.mood==='Hot'?'red':st.mood==='Warm'?'amb':''}">Mood: ${st.mood}</span>`:''}
+      ${st.objections.map(o=>`<span class="tag">⚠ ${esc(o)}</span>`).join('')}
+      <div class="muted" style="margin-top:4px">Check the answers below, fix anything wrong, then Save.</div></div>`;
+    showPlan();
+  };
+  let rec = null, chunks = [], t0 = 0, timer = null;
+  $('micBtn').onclick = async () => {
+    const b = $('micBtn');
+    if (rec && rec.state === 'recording') { rec.stop(); return; }
+    if (DEMO) { b.textContent='⏳ Understanding…'; setTimeout(()=>{ b.textContent='🎤 Speak again'; applyAI({transcript:'(Demo sample) Divya madam, apartment keys ready in Vadavalli, 3 BHK. Full home interior needed. Budget 8 to 12 lakh. Husband will come. Site visit on Sunday at 11 AM.', fields:{outcome:'Site visit fixed',propertyType:'Apartment',bhk:'3 BHK',handover:'Keys ready',scope:'Full home',budget:'8–12 L',decision:'With spouse',areaName:'Vadavalli',area:'Within 12 km',visitDate:addDays((7-istNow().getUTCDay())%7||7),visitTime:'11:00',mood:'Hot',objections:[],summary:'Site visit agreed for Sunday 11 AM. 3 BHK in Vadavalli, keys ready, full home, budget 8–12 L, husband will join.'}}); }, 1200); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) return toast('This phone browser cannot record. Please type the details.');
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } catch(e){ return toast('Allow the microphone to use voice notes'); }
+    const mime = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+    rec = new MediaRecorder(stream, mime ? {mimeType: mime} : undefined); chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    rec.onstop = async () => {
+      clearInterval(timer); stream.getTracks().forEach(t=>t.stop());
+      b.classList.remove('rec'); b.textContent = '⏳ Understanding…'; b.disabled = true;
+      const type = rec.mimeType || mime || 'audio/mp4';
+      const blob = new Blob(chunks, {type});
+      const fd = new FormData(); fd.append('audio', blob, type.includes('webm') ? 'note.webm' : 'note.m4a');
+      try {
+        const r = await fetch(API + '/voice', {method:'POST', headers:{'X-Pin':pin}, body: fd});
+        const d = await r.json();
+        if (d.ok) applyAI(d);
+        else toast(d.error==='db_limit' ? 'Server resting till 5:30 AM' : (d.error || 'Could not understand — please type'));
+      } catch(e){ toast('No internet — please type the details'); }
+      b.disabled = false; b.textContent = '🎤 Speak again';
+    };
+    rec.start(); t0 = Date.now(); b.classList.add('rec');
+    timer = setInterval(()=>{ const s = Math.round((Date.now()-t0)/1000); b.textContent = `⏹ Recording ${s}s — tap to finish`; if (s >= 60) rec.stop(); }, 250);
+  };
   ['fVd','fCb'].forEach(id=>$(id).addEventListener('change', showPlan));
   $('cancelCall').onclick = () => openLead(l.id);
   $('saveCall').onclick = async () => {
@@ -400,9 +457,11 @@ function logCall(l){
     Object.assign(upd, p);
     if (st.outcome==='Site visit fixed'){ upd.visitDate=$('fVd').value; upd.visitTime=$('fVt').value; }
     delete upd.flag;
+    if (st.mood) upd.mood = st.mood;
+    if (st.objections && st.objections.length) upd.objections = st.objections;
     upd.lastContact = new Date().toISOString();
     const facts = ['handover','scope','budget','bhk'].map(k=>st[k]).filter(Boolean).join(', ');
-    upd.history = [...(l.history||[]), {at:upd.lastContact, by:me, outcome:st.outcome, summary:[$('fSum').value.trim(), facts].filter(Boolean).join(' — ')}];
+    upd.history = [...(l.history||[]), {at:upd.lastContact, by:me, outcome:st.outcome, summary:[$('fSum').value.trim(), facts].filter(Boolean).join(' — '), ...(st.transcript?{voice:st.transcript}:{}), ...(st.mood?{mood:st.mood}:{})}];
     const saved = await save(upd); if (saved) openLead(saved.id);
   };
 }
@@ -466,7 +525,7 @@ function report(full){
   calls.forEach(([l,h])=>lines.push(`- ${l.name||'?'} (${l.phone}) | ${h.outcome} | ${h.summary||''} | stage ${l.stage} | score ${score(l).s}`));
   const list = (full ? open() : open().filter(l=>score(l).temp!=='Cold' || (l.nextFollowUp && l.nextFollowUp<=addDays(1)))).sort(byScore);
   lines.push('', full?`FULL PIPELINE (${list.length})`:`HOT/WARM + DUE (${list.length})`);
-  list.forEach(l=>lines.push(`- [${score(l).s} ${score(l).temp}] ${l.name||'?'} ${l.phone} | ${l.stage} | ${[l.areaName,l.propertyType,l.bhk,l.handover,l.scope,l.budget,l.decision,l.others].filter(Boolean).join(', ')} | next ${l.nextFollowUp||'-'}: ${l.nextAction||''}${l.visitDate?` | visit ${l.visitDate} ${l.visitTime||''}`:''}${l.quote?` | quote ₹${l.quote}`:''}${l.attempts?` | missed ${l.attempts}`:''}`));
+  list.forEach(l=>lines.push(`- [${score(l).s} ${score(l).temp}] ${l.name||'?'} ${l.phone} | ${l.stage} | ${[l.areaName,l.propertyType,l.bhk,l.handover,l.scope,l.budget,l.decision,l.others].filter(Boolean).join(', ')} | next ${l.nextFollowUp||'-'}: ${l.nextAction||''}${l.visitDate?` | visit ${l.visitDate} ${l.visitTime||''}`:''}${l.quote?` | quote ₹${l.quote}`:''}${l.attempts?` | missed ${l.attempts}`:''}${l.mood?` | mood ${l.mood}`:''}${l.objections&&l.objections.length?` | objections: ${l.objections.join(', ')}`:''}`));
   const lost = leads.filter(l=>l.stage==='Lost' && (l.history||[]).some(h=>h.at && h.at.slice(0,10)>=addDays(-1)));
   if (lost.length){ lines.push('', 'LOST TODAY'); lost.forEach(l=>lines.push(`- ${l.name} ${l.phone}: ${l.lostReason||''}`)); }
   return lines.join('\n');
