@@ -236,11 +236,13 @@ function render(){
         <div class="stat"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></div>
         <div class="stat"><div class="n">${open().length}</div><div class="l">Open leads</div></div>
       </div>
+      <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:4px">📋 New WhatsApp lead — paste number</button>
       <h2>🆕 New inquiries — call within 1 hour (${fresh.length})</h2>
       ${fresh.map(l=>card(l)).join('') || '<div class="empty">No new inquiries waiting 👍</div>'}
       <h2>📞 Follow-ups due — highest score first (${due.length})</h2>
       ${due.map(l=>card(l)).join('') || '<div class="empty">All follow-ups done for today 🎉</div>'}
       ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
+    $('quickBtn').onclick = quickAdd;
   }
   if (view==='visits'){
     const vs = open().filter(l=>l.visitDate).sort((a,b)=>(a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
@@ -398,6 +400,20 @@ function editLead(l){
     const s = await save(upd); if (s) openLead(s.id);
   };
   $('leadOv').classList.add('open');
+}
+
+/* ---------- one-tap add from a copied WhatsApp number ---------- */
+const findPhone = t => { const m = String(t||'').match(/(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/); return m ? m[0].replace(/\D/g,'').slice(-10) : ''; };
+async function quickAdd(){
+  let txt = '';
+  try { txt = await navigator.clipboard.readText(); } catch(e) {}
+  const phone = findPhone(txt);
+  const ex = phone && leads.find(l=>l.phone===phone);
+  if (ex) { toast('Already in the list — opening it'); return openLead(ex.id); }
+  editLead({stage:'New', source:'Meta Ad (WhatsApp)', nextFollowUp: today(), phone,
+    name: phone ? txt.replace(/(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/,'').replace(/[^A-Za-z .]/g,' ').trim().slice(0,40) : ''});
+  if (!phone) toast('Long-press the box and paste the number');
+  setTimeout(()=>{ const el = phone ? $('eN') : $('eP'); el && el.focus(); }, 100);
 }
 
 /* ---------- import + report ---------- */
