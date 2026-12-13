@@ -89,8 +89,10 @@ label.f{display:block;font-size:.74rem;font-weight:700;color:var(--muted);margin
 const API = localStorage.getItem('cd_api') || "https://olivetree-closing-api.britsingh20.workers.dev";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEMO = new URLSearchParams(location.search).has('demo');
 let pin = localStorage.getItem('cd_pin'), me = localStorage.getItem('cd_name');
-let leads = JSON.parse(localStorage.getItem('cd_cache') || '[]'), view = 'today', q = '';
+if (DEMO) { pin = 'demo'; me = 'Demo'; }
+let leads = new URLSearchParams(location.search).has('demo') ? [] : JSON.parse(localStorage.getItem('cd_cache') || '[]'), view = 'today', q = '';
 
 /* ---------- dates (IST) ---------- */
 const istNow = () => new Date(Date.now() + 5.5*3600e3);
@@ -176,8 +178,37 @@ function plan(l, outcome, opts){
   return n;
 }
 
+/* ---------- demo data (?demo=1): nothing is saved to the server ---------- */
+function demoLeads(){
+  const ago = h => new Date(Date.now()-h*36e5).toISOString();
+  return [
+    {id:'d1',name:'Ramesh',phone:'9876543210',source:'Meta Ad (WhatsApp)',stage:'New',createdAt:ago(0.5),nextFollowUp:today(),firstMessage:'Hi, need interior for 3BHK in Saravanampatti',history:[{at:ago(0.5),by:'WhatsApp',outcome:'New inquiry',summary:'Need interior for 3BHK'}]},
+    {id:'d2',name:'Lakshmi',phone:'9003344556',source:'Meta Lead Form',stage:'New',createdAt:ago(3),nextFollowUp:today(),firstMessage:'Modular kitchen price?',history:[{at:ago(3),by:'Meta Lead Form',outcome:'New inquiry',summary:'Modular kitchen price?'}]},
+    {id:'d3',name:'Divya',phone:'9123456789',source:'Meta Lead Form',stage:'Qualified',createdAt:ago(120),nextFollowUp:addDays(-1),handover:'Keys ready',scope:'Full home',budget:'8–12 L',decision:'With spouse',bhk:'3 BHK',propertyType:'Apartment',area:'Within 12 km',areaName:'Vadavalli',nextAction:'Fix the site visit now — offer 2 time slots',history:[{at:ago(30),by:'Priya',outcome:'Interested',summary:'Keys ready, wife joins visit — Keys ready, Full home, 8–12 L, 3 BHK'}]},
+    {id:'d4',name:'Karthik',phone:'9840012345',source:'WhatsApp',stage:'Quote Sent',createdAt:ago(300),nextFollowUp:today(),handover:'Within 1 month',scope:'Kitchen + wardrobes',budget:'5–8 L',others:'Talking to 1–2 others',quote:'640000',areaName:'Peelamedu',nextAction:'Ask what they felt about the quote; offer a small revision',history:[{at:ago(50),by:'Bright',outcome:'Interested',summary:'Quote sent ₹6.4 L. Comparing with one more company.'}]},
+    {id:'d5',name:'Saranya',phone:'9988776655',source:'Old lead (imported)',stage:'Contacted',createdAt:ago(800),nextFollowUp:today(),attempts:2,handover:'3–6 months',scope:'Kitchen only',nextAction:'Call again (try 3). Send WhatsApp',history:[{at:ago(26),by:'Priya',outcome:'No answer',summary:''}]},
+    {id:'d6',name:'Murugan',phone:'9443322110',source:'Referral',stage:'Site Visit Fixed',createdAt:ago(200),nextFollowUp:addDays(1),visitDate:addDays(2),visitTime:'11:00',handover:'Keys ready',scope:'Full home',budget:'12 L+',bhk:'4 BHK+',propertyType:'Villa',areaName:'Thudiyalur',nextAction:'Confirm the visit the day before',history:[{at:ago(20),by:'Priya',outcome:'Site visit fixed',summary:'Villa, full home. Visit Tuesday 11 AM.'}]},
+    {id:'d7',name:'Anand',phone:'9786512340',source:'Instagram',stage:'Negotiation',createdAt:ago(400),nextFollowUp:addDays(1),handover:'Already living',scope:'Wardrobes only',budget:'3–5 L',quote:'380000',areaName:'RS Puram',nextAction:'Bright to call and close',history:[]},
+    {id:'d8',name:'Senthil',phone:'9600011223',source:'Meta Ad (WhatsApp)',stage:'Contacted',createdAt:ago(240),nextFollowUp:addDays(10),handover:'6+ months / not sure',scope:'Full home',budget:'Not told',nextAction:'Keep warm — send a matching reel, ask about handover date',history:[]},
+    {id:'d9',name:'Revathi',phone:'9361122334',source:'WhatsApp',stage:'Won',createdAt:ago(900),quote:'920000',history:[]},
+    {id:'d10',name:'Prakash',phone:'9500033445',source:'Meta Ad (WhatsApp)',stage:'Lost',lostReason:'Budget too high',createdAt:ago(700),history:[]}
+  ];
+}
+let demoDb = DEMO ? demoLeads() : null;
+function demoApi(path, opt){
+  const body = opt.body ? JSON.parse(opt.body) : {};
+  if (path==='/leads' && (opt.method||'GET')==='GET') return {ok:true, leads: JSON.parse(JSON.stringify(demoDb))};
+  if (path==='/leads'){ const l = body.lead; if (!l.id){ if (demoDb.find(x=>x.phone===l.phone)) return {ok:false,error:'duplicate',lead:demoDb.find(x=>x.phone===l.phone)}; l.id='d'+Date.now(); l.createdAt=new Date().toISOString(); }
+    const i=demoDb.findIndex(x=>x.id===l.id); if(i>-1) demoDb[i]=l; else demoDb.push(l); return {ok:true, lead:l}; }
+  if (path==='/leads/import'){ let added=0; (body.leads||[]).forEach(l=>{ l.phone=l.phone.replace(/\D/g,'').slice(-10); if(!demoDb.find(x=>x.phone===l.phone)){ l.id='d'+Date.now()+added; l.createdAt=new Date().toISOString(); demoDb.push(l); added++; } }); return {ok:true,added,merged:0}; }
+  if (path.startsWith('/leads/')){ demoDb = demoDb.filter(x=>x.id!==decodeURIComponent(path.slice(7))); return {ok:true}; }
+  if (path==='/meta/pull') return {ok:true, added:0};
+  return {ok:false};
+}
+
 /* ---------- API ---------- */
 async function api(path, opt={}){
+  if (DEMO) return demoApi(path, opt);
   const r = await fetch(API+path, {...opt, headers:{'X-Pin':pin,'Content-Type':'application/json'}, cache:'no-store'});
   const d = await r.json().catch(()=>({ok:false}));
   if (!d.ok && d.error==='db_limit') { $('sub').textContent='⚠️ Cloudflare daily limit reached — works again after 5:30 AM. Showing saved copy.'; toast('Server busy till 5:30 AM — not saved'); throw new Error('limit'); }
@@ -186,13 +217,13 @@ async function api(path, opt={}){
 }
 async function load(){
   if (!pin) return;
-  try { const d = await api('/leads'); if (d.ok){ leads = d.leads; localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}`; render(); } }
+  try { const d = await api('/leads'); if (d.ok){ leads = d.leads; if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = DEMO ? '🧪 DEMO — sample leads, nothing is saved' : `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}`; render(); } }
   catch(e){ if (e.message!=='pin' && e.message!=='limit') $('sub').textContent = 'Offline — showing saved copy'; render(); }
 }
 async function save(l){
   const i = leads.findIndex(x=>x.id===l.id); if (i>-1) leads[i]=l; else leads.push(l); render();
   const d = await api('/leads',{method:'POST',body:JSON.stringify({lead:l})});
-  if (d.ok){ const j = leads.findIndex(x=>x.id===(l.id||d.lead.id)); if (j>-1) leads[j]=d.lead; else leads.push(d.lead); localStorage.setItem('cd_cache', JSON.stringify(leads)); render(); toast('Saved'); return d.lead; }
+  if (d.ok){ const j = leads.findIndex(x=>x.id===(l.id||d.lead.id)); if (j>-1) leads[j]=d.lead; else leads.push(d.lead); if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); render(); toast(DEMO?'Saved (demo only)':'Saved'); return d.lead; }
   if (d.error==='duplicate'){ toast('This number is already in the list'); openLead(d.lead.id); return null; }
   toast('Could not save — check internet'); return null;
 }
@@ -452,7 +483,7 @@ $('sGo').onclick = async () => {
   } catch(e){ if (e.message==='limit') $('sErr').textContent='Server is resting till 5:30 AM (Cloudflare daily limit). Try after that.'; else if (e.message!=='pin') $('sErr').textContent='Cannot reach the server. Check internet.'; }
 };
 render();
-if (!pin || !me) showSetup(''); else load();
+if (DEMO) load(); else if (!pin || !me) showSetup(''); else load();
 setInterval(()=>{ if (document.visibilityState==='visible' && !$('leadOv').classList.contains('open')) load(); }, 120000);
 </script>
 </body>
