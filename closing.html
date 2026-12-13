@@ -180,13 +180,14 @@ function plan(l, outcome, opts){
 async function api(path, opt={}){
   const r = await fetch(API+path, {...opt, headers:{'X-Pin':pin,'Content-Type':'application/json'}, cache:'no-store'});
   const d = await r.json().catch(()=>({ok:false}));
+  if (!d.ok && d.error==='db_limit') { $('sub').textContent='⚠️ Cloudflare daily limit reached — works again after 5:30 AM. Showing saved copy.'; toast('Server busy till 5:30 AM — not saved'); throw new Error('limit'); }
   if (!d.ok && (d.error==='pin'||d.error==='locked')) { showSetup(d.error==='locked'?'Too many wrong PINs. Wait 15 minutes.':'Wrong PIN.'); throw new Error('pin'); }
   return d;
 }
 async function load(){
   if (!pin) return;
   try { const d = await api('/leads'); if (d.ok){ leads = d.leads; localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}`; render(); } }
-  catch(e){ if (e.message!=='pin') $('sub').textContent = 'Offline — showing saved copy'; render(); }
+  catch(e){ if (e.message!=='pin' && e.message!=='limit') $('sub').textContent = 'Offline — showing saved copy'; render(); }
 }
 async function save(l){
   const i = leads.findIndex(x=>x.id===l.id); if (i>-1) leads[i]=l; else leads.push(l); render();
@@ -448,7 +449,7 @@ $('sGo').onclick = async () => {
   pin=p; me=n;
   try { const d = await api('/leads'); if (!d.ok) return;
     localStorage.setItem('cd_pin',p); localStorage.setItem('cd_name',n); $('setupOv').classList.remove('open'); leads=d.leads; render(); load();
-  } catch(e){ if (e.message!=='pin') $('sErr').textContent='Cannot reach the server. Check internet.'; }
+  } catch(e){ if (e.message==='limit') $('sErr').textContent='Server is resting till 5:30 AM (Cloudflare daily limit). Try after that.'; else if (e.message!=='pin') $('sErr').textContent='Cannot reach the server. Check internet.'; }
 };
 render();
 if (!pin || !me) showSetup(''); else load();
