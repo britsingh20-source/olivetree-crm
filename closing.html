@@ -116,7 +116,8 @@ const Q = {
   budget: ['Below 3 L','3–5 L','5–8 L','8–12 L','12 L+','Not told'],
   decision: ['Decides alone','With spouse','Whole family','Someone else decides'],
   others: ['Only us','Talking to 1–2 others','Comparing many'],
-  area: ['Within 12 km','Outside 12 km']
+  area: ['Within 12 km','Outside 12 km'],
+  constructionStage: ['Plot / not started','Structure','Brickwork','Plastering','Flooring / tiles','Painting','Ready / keys']
 };
 const OUTCOMES = ['Interested','Call back later','Site visit fixed','Not interested now','No answer','Switched off / busy','Wrong number'];
 const STAGES = ['New','Contacted','Qualified','Site Visit Fixed','Site Visit Done','Quote Sent','Negotiation','Won','Lost','Not Reachable'];
@@ -260,7 +261,7 @@ const open = () => leads.filter(l=>!CLOSED.includes(l.stage));
 const byScore = (a,b) => score(b).s - score(a).s;
 
 function render(){
-  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view));
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view || (view==='wa' && b.dataset.v==='today')));
   const v = $('view'); const t = today();
   if (view==='today'){
     const fresh = open().filter(l=>l.stage==='New').sort(byScore);
@@ -275,14 +276,17 @@ function render(){
         <div class="stat"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></div>
         <div class="stat"><div class="n">${open().length}</div><div class="l">Open leads</div></div>
       </div>
-      <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:4px">📋 New WhatsApp lead — paste number</button>
+      <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
+      <button class="btn wa" id="touchBtn" style="width:100%;padding:14px;margin-bottom:4px">💬 Morning WhatsApp — ${touchList().filter(l=>l.lastWhatsApp!==today()).length} to send</button>
       <h2>🆕 New inquiries — call within 1 hour (${fresh.length})</h2>
       ${fresh.map(l=>card(l)).join('') || '<div class="empty">No new inquiries waiting 👍</div>'}
       <h2>📞 Follow-ups due — highest score first (${due.length})</h2>
       ${due.map(l=>card(l)).join('') || '<div class="empty">All follow-ups done for today 🎉</div>'}
       ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
     $('quickBtn').onclick = quickAdd;
+    $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
   }
+  if (view==='wa'){ renderTouches(v); }
   if (view==='visits'){
     const vs = open().filter(l=>l.visitDate).sort((a,b)=>(a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
     const up = vs.filter(l=>l.visitDate>=t), past = vs.filter(l=>l.visitDate<t && l.stage==='Site Visit Fixed');
@@ -303,6 +307,10 @@ function render(){
       <h2>Daily report for Claude</h2>
       <div class="card" style="display:block"><p class="muted">Copies today's calls, feedback and the hot list. Paste it in the Claude chat and Claude will tell you who to push, what to say and when to visit.</p>
       <div class="row" style="margin-top:10px"><button class="btn p" id="repBtn">📋 Copy today's report</button><button class="btn" id="repAll">Copy full pipeline</button></div></div>
+      <h2>Reel links for morning messages</h2>
+      <div class="card" style="display:block"><p class="muted">One Instagram reel link per line. The AI adds one where it fits.</p>
+      <textarea id="reels" rows="4" placeholder="https://www.instagram.com/reel/..."></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn p" id="reelBtn">Save links</button></div></div>
       <h2>Bulk import old leads</h2>
       <div class="card" style="display:block"><p class="muted">Paste one lead per line: <b>name, phone, notes</b>. Same number is never added twice.</p>
       <textarea id="imp" rows="6" placeholder="Ramesh, 9876543210, 3BHK Saravanampatti, keys in Jan, asked kitchen quote"></textarea>
@@ -317,6 +325,8 @@ function render(){
     $('impBtn').onclick = doImport;
     $('metaBtn').onclick = async () => { const d = await api('/meta/pull',{method:'POST'}); toast(d.ok?`${d.added} new Meta leads`:(d.error||'Failed')); load(); };
     $('outBtn').onclick = () => showSetup('');
+    if (!DEMO) api('/settings').then(d=>{ if (d.ok && $('reels')) $('reels').value = d.reels||''; }).catch(()=>{});
+    $('reelBtn').onclick = async () => { if (DEMO) return toast('Saved (demo only)'); const d = await api('/settings',{method:'POST',body:JSON.stringify({reels:$('reels').value})}); toast(d.ok?'Saved':'Failed'); };
     $('refBtn').onclick = load;
   }
 }
@@ -327,7 +337,7 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('button'); 
 function openLead(id){
   const l = leads.find(x=>x.id===id); if (!l) return;
   const sc = score(l);
-  const facts = ['propertyType','bhk','handover','scope','budget','decision','others','area'].map(k=>l[k]?`<span class="tag">${esc(l[k])}</span>`:'').join('');
+  const facts = ['propertyType','bhk','constructionStage','handover','scope','budget','decision','others','area'].map(k=>l[k]?`<span class="tag">${esc(l[k])}</span>`:'').join('');
   const wa = `https://wa.me/91${l.phone}?text=${encodeURIComponent(`Hi ${l.name||''}, this is from Olivetree Interiors regarding your interior enquiry.`)}`;
   $('leadSheet').innerHTML = `
     <div class="row" style="justify-content:space-between;align-items:center">
@@ -338,7 +348,7 @@ function openLead(id){
     <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:''}</span></div>
     <div class="row" style="margin-top:12px">
       <a class="btn call" href="tel:+91${esc(l.phone)}">📞 Call</a>
-      <a class="btn wa" href="${wa}" target="_blank">WhatsApp</a>
+      <button class="btn wa" id="waBtn">WhatsApp</button>
       <button class="btn p" id="logBtn">✍️ Log this call</button>
       <button class="btn" id="editBtn">Edit</button>
     </div>
@@ -347,6 +357,7 @@ function openLead(id){
     ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${h.mood?`<span class="tag ${h.mood==='Hot'?'red':h.mood==='Warm'?'amb':''}">${esc(h.mood)}</span>`:''}${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
     <div class="row" style="margin-top:16px"><button class="btn" onclick="closeOv()">Close</button></div>`;
   $('logBtn').onclick = () => logCall(l);
+  $('waBtn').onclick = () => waScreen(l, waTemplate(l), 'WhatsApp');
   $('editBtn').onclick = () => editLead(l);
   $('leadOv').classList.add('open');
 }
@@ -366,7 +377,7 @@ function wireChips(root, state){
 /* Guided call feedback: one screen, questions only shown when the call was answered */
 function logCall(l){
   const st = { outcome:'' };
-  ['propertyType','bhk','handover','scope','budget','decision','others','area'].forEach(k=>st[k]=l[k]||'');
+  ['propertyType','bhk','handover','scope','budget','decision','others','area','constructionStage'].forEach(k=>st[k]=l[k]||'');
   const sh = $('leadSheet');
   sh.innerHTML = `<h3>Call with ${esc(l.name||l.phone)}</h3><p class="muted">Speak the call details, or tap what the customer said.</p>
     <button class="btn mic" id="micBtn">🎤 Speak the call details</button>
@@ -378,6 +389,7 @@ function logCall(l){
       <div class="q">3. Type of property</div>${chips('propertyType',Q.propertyType,st.propertyType)}
       <div class="q">4. Size</div>${chips('bhk',Q.bhk,st.bhk)}
       <div class="q">5. When will they get the keys / start work?</div>${chips('handover',Q.handover,st.handover)}
+      <div class="q">5b. Building stage now</div>${chips('constructionStage',Q.constructionStage,st.constructionStage)}
       <div class="q">6. What work do they want?</div>${chips('scope',Q.scope,st.scope)}
       <div class="q">7. Budget in mind</div>${chips('budget',Q.budget,st.budget)}
       <div class="q">8. Who decides?</div>${chips('decision',Q.decision,st.decision)}
@@ -412,6 +424,8 @@ function logCall(l){
     st.mood = ['Hot','Warm','Cold'].includes(f.mood) ? f.mood : '';
     st.objections = Array.isArray(f.objections) ? f.objections.filter(Boolean).slice(0,5) : [];
     st.transcript = r.transcript || '';
+    st.salutation = ['Madam','Sir'].includes(f.salutation) ? f.salutation : '';
+    st.whatsapp = f.whatsapp || '';
     $('aiBox').innerHTML = `<div class="ai"><b>🤖 Understood:</b> ${esc(r.transcript||'')}<br>
       ${st.mood?`<span class="tag ${st.mood==='Hot'?'red':st.mood==='Warm'?'amb':''}">Mood: ${st.mood}</span>`:''}
       ${st.objections.map(o=>`<span class="tag">⚠ ${esc(o)}</span>`).join('')}
@@ -422,7 +436,7 @@ function logCall(l){
   $('micBtn').onclick = async () => {
     const b = $('micBtn');
     if (rec && rec.state === 'recording') { rec.stop(); return; }
-    if (DEMO) { b.textContent='⏳ Understanding…'; setTimeout(()=>{ b.textContent='🎤 Speak again'; applyAI({transcript:'(Demo sample) Divya madam, apartment keys ready in Vadavalli, 3 BHK. Full home interior needed. Budget 8 to 12 lakh. Husband will come. Site visit on Sunday at 11 AM.', fields:{outcome:'Site visit fixed',propertyType:'Apartment',bhk:'3 BHK',handover:'Keys ready',scope:'Full home',budget:'8–12 L',decision:'With spouse',areaName:'Vadavalli',area:'Within 12 km',visitDate:addDays((7-istNow().getUTCDay())%7||7),visitTime:'11:00',mood:'Hot',objections:[],summary:'Site visit agreed for Sunday 11 AM. 3 BHK in Vadavalli, keys ready, full home, budget 8–12 L, husband will join.'}}); }, 1200); return; }
+    if (DEMO) { b.textContent='⏳ Understanding…'; setTimeout(()=>{ b.textContent='🎤 Speak again'; applyAI({transcript:'(Demo sample) Divya madam, apartment keys ready in Vadavalli, 3 BHK. Full home interior needed. Budget 8 to 12 lakh. Husband will come. Site visit on Sunday at 11 AM.', fields:{outcome:'Site visit fixed',propertyType:'Apartment',bhk:'3 BHK',handover:'Keys ready',scope:'Full home',budget:'8–12 L',decision:'With spouse',areaName:'Vadavalli',area:'Within 12 km',visitDate:addDays((7-istNow().getUTCDay())%7||7),visitTime:'11:00',mood:'Hot',objections:[],salutation:'Madam',constructionStage:'Ready / keys',whatsapp:'Hi Madam Divya,\n\nThank you for your interior enquiry for your 3 BHK apartment in Vadavalli. As discussed, our designer will visit your home this Sunday at 11 AM along with you and your husband. We will bring material samples for the full-home interior.\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877',summary:'Site visit agreed for Sunday 11 AM. 3 BHK in Vadavalli, keys ready, full home, budget 8–12 L, husband will join.'}}); }, 1200); return; }
     if (!navigator.mediaDevices || !window.MediaRecorder) return toast('This phone browser cannot record. Please type the details.');
     let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } catch(e){ return toast('Allow the microphone to use voice notes'); }
     const mime = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
@@ -433,7 +447,7 @@ function logCall(l){
       b.classList.remove('rec'); b.textContent = '⏳ Understanding…'; b.disabled = true;
       const type = rec.mimeType || mime || 'audio/mp4';
       const blob = new Blob(chunks, {type});
-      const fd = new FormData(); fd.append('audio', blob, type.includes('webm') ? 'note.webm' : 'note.m4a');
+      const fd = new FormData(); fd.append('name', l.name||''); fd.append('audio', blob, type.includes('webm') ? 'note.webm' : 'note.m4a');
       try {
         const r = await fetch(API + '/voice', {method:'POST', headers:{'X-Pin':pin}, body: fd});
         const d = await r.json();
@@ -451,7 +465,8 @@ function logCall(l){
     if (!st.outcome) return toast('Choose what happened on the call');
     if (st.outcome==='Site visit fixed' && !$('fVd').value) return toast('Pick the site visit date');
     const upd = {...l};
-    ['propertyType','bhk','handover','scope','budget','decision','others','area'].forEach(k=>{ if (st[k]) upd[k]=st[k]; });
+    ['propertyType','bhk','handover','scope','budget','decision','others','area','constructionStage'].forEach(k=>{ if (st[k]) upd[k]=st[k]; });
+    if (st.salutation) upd.salutation = st.salutation;
     if ($('fArea').value.trim()) upd.areaName = $('fArea').value.trim();
     const p = plan(upd, st.outcome, {visitDate:$('fVd').value, callbackDate:$('fCb').value, lostReason:st.lostReason});
     Object.assign(upd, p);
@@ -462,8 +477,79 @@ function logCall(l){
     upd.lastContact = new Date().toISOString();
     const facts = ['handover','scope','budget','bhk'].map(k=>st[k]).filter(Boolean).join(', ');
     upd.history = [...(l.history||[]), {at:upd.lastContact, by:me, outcome:st.outcome, summary:[$('fSum').value.trim(), facts].filter(Boolean).join(' — '), ...(st.transcript?{voice:st.transcript}:{}), ...(st.mood?{mood:st.mood}:{})}];
-    const saved = await save(upd); if (saved) openLead(saved.id);
+    const saved = await save(upd); if (!saved) return;
+    const answered = !['No answer','Switched off / busy','Wrong number'].includes(st.outcome);
+    if (answered) waScreen(saved, st.whatsapp || waTemplate(saved), 'Thank-you message'); else openLead(saved.id);
   };
+}
+
+/* ---------- WhatsApp messages ---------- */
+function waTemplate(l){
+  const hi = `Hi ${l.name || ''}${l.salutation ? ' ' + l.salutation : ''}`.trim();
+  const what = [l.bhk, l.propertyType].filter(Boolean).join(' ').toLowerCase().replace(/ bhk/,' BHK');
+  const from = l.areaName ? ` from ${l.areaName}` : '';
+  let mid = `Thank you for your interior enquiry${from}${what ? ` for your ${what}` : ''}.`;
+  if (l.constructionStage && !/Ready/.test(l.constructionStage)) mid += ` You mentioned your building is in the ${l.constructionStage.toLowerCase()} stage.`;
+  let next = '';
+  if (l.visitDate) next = `Our team will visit your site on ${fmtD(l.visitDate)}${l.visitTime ? ' at ' + l.visitTime : ''}.`;
+  else if (l.constructionStage && !/Ready/.test(l.constructionStage)) next = `Once it is done, please give us a call and our team will visit your site.`;
+  else next = `Our designer can visit your home at a time convenient for you — just reply here.`;
+  return `${hi},\n\n${mid} ${next}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
+}
+function waScreen(l, msg, title, onSent){
+  $('leadSheet').innerHTML = `<h3>💬 ${esc(title)} — ${esc(l.name||l.phone)}</h3>
+    <p class="muted">Check the message, edit if needed, then tap Send. WhatsApp opens with it ready.</p>
+    <textarea id="waTxt" style="min-height:200px;margin-top:10px">${esc(msg)}</textarea>
+    <div class="row" style="margin-top:12px"><button class="btn wa" id="waSend">Send on WhatsApp</button><button class="btn" id="waSkip">Skip</button></div>`;
+  $('waSkip').onclick = () => onSent ? onSent(false) : openLead(l.id);
+  $('waSend').onclick = async () => {
+    const text = $('waTxt').value.trim();
+    window.open(`https://wa.me/91${l.phone}?text=${encodeURIComponent(text)}`, '_blank');
+    const cur = leads.find(x=>x.id===l.id) || l;
+    const upd = {...cur, lastWhatsApp: today(), history:[...(cur.history||[]), {at:new Date().toISOString(), by:me, outcome:'WhatsApp sent', summary:text.slice(0,300)}]};
+    await save(upd);
+    onSent ? onSent(true) : openLead(l.id);
+  };
+  $('leadOv').classList.add('open');
+}
+
+/* ---------- 7 AM morning list: 10–15 hot & warm customers ---------- */
+function touchList(){
+  const cutoff = addDays(-3);
+  const ok = l => !CLOSED.includes(l.stage) && l.stage!=='New' && l.phone && (!l.lastWhatsApp || l.lastWhatsApp <= cutoff || l.lastWhatsApp === today());
+  let pick = open().filter(l => ok(l) && score(l).temp !== 'Cold').sort(byScore).slice(0,15);
+  if (pick.length < 10) pick = pick.concat(open().filter(l => ok(l) && score(l).temp === 'Cold' && !pick.includes(l) && (!l.lastWhatsApp || l.lastWhatsApp <= addDays(-7) || l.lastWhatsApp === today())).sort(byScore).slice(0, 10 - pick.length));
+  return pick;
+}
+function touchBrief(l){
+  const last = (l.history||[]).filter(h=>h.outcome!=='WhatsApp sent').slice(-1)[0];
+  return {id:l.id, name:l.name||'', salutation:l.salutation||'', area:l.areaName||'', bhk:l.bhk||'', propertyType:l.propertyType||'',
+    buildingStage:l.constructionStage||'', keys:l.handover||'', work:l.scope||'', crmStage:l.stage, visit:l.visitDate?`${l.visitDate} ${l.visitTime||''}`:'',
+    lastTalk:last?`${last.outcome}: ${last.summary||''}`.slice(0,160):'', objections:(l.objections||[]).join(', ')};
+}
+let touchDrafts = {};
+async function renderTouches(v){
+  const hour = istNow().getUTCHours();
+  if (hour < 7 && !DEMO) { v.innerHTML = `<h2>💬 Morning WhatsApp</h2><div class="empty">Today's list will be ready at 7:00 AM.</div>`; return; }
+  const list = touchList();
+  const sentToday = list.filter(l=>l.lastWhatsApp===today()).length;
+  v.innerHTML = `<h2>💬 Morning WhatsApp — ${today()}</h2>
+    <div class="card" style="display:block"><b>${sentToday} / ${list.length} sent</b>
+    <div class="muted">Hot & warm customers not messaged in the last 3 days. Tap each one, check the message, send.</div></div>
+    <div id="touchList">${list.map(l=>`<div class="card" data-t="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div>
+      <div class="main"><div class="nm">${l.lastWhatsApp===today()?'✅ ':''}${esc(l.name||'No name')} <span class="muted">${esc(l.areaName||'')}</span></div>
+      <div class="why muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((touchDrafts[l.id]||'Writing message…').replace(/\n/g,' '))}</div></div></div>`).join('') || '<div class="empty">No customers to message today</div>'}</div>`;
+  $('touchList').onclick = e => { const c = e.target.closest('[data-t]'); if (!c) return; const l = leads.find(x=>x.id===c.dataset.t);
+    waScreen(l, touchDrafts[l.id] || waTemplate(l), 'Morning message', () => { closeOv(); render(); }); };
+  const need = list.filter(l => !touchDrafts[l.id]);
+  if (!need.length) return;
+  try {
+    const d = DEMO ? {ok:true, drafts: need.map(l=>({id:l.id, message: waTemplate(l).replace('Thank you for your interior enquiry','Hope you are doing well! Following up on your interior enquiry')}))}
+                   : await api('/drafts', {method:'POST', body: JSON.stringify({leads: list.map(touchBrief)})});
+    (d.drafts||[]).forEach(x => touchDrafts[x.id] = x.message);
+  } catch(e) {}
+  list.forEach(l => { if (!touchDrafts[l.id]) touchDrafts[l.id] = waTemplate(l); });
+  if (view === 'wa') renderTouches(v);
 }
 
 function editLead(l){
