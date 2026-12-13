@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Olivetree — Closing Desk</title>
+<meta name="theme-color" content="#1f5c3a">
+<style>
+:root{--bg:#f3f1ec;--card:#fff;--ink:#1d2420;--muted:#6c746f;--line:#e4e1da;--brand:#1f5c3a;--brand2:#2f7d52;
+--hot:#c8412b;--warm:#d98a1c;--cold:#6d8aa8;--ok:#2f7d52;--r:14px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);font-size:15px;padding-bottom:84px}
+header{background:var(--brand);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
+header h1{font-size:1.05rem;font-weight:700}
+header .sub{font-size:.75rem;opacity:.85;margin-top:2px}
+.wrap{max-width:760px;margin:0 auto;padding:12px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:6}
+nav button{flex:1;border:0;background:none;padding:10px 4px 12px;font-size:.74rem;color:var(--muted);font-weight:600}
+nav button b{display:block;font-size:1.15rem;margin-bottom:2px}
+nav button[aria-pressed=true]{color:var(--brand)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border-radius:12px;padding:10px;text-align:center;border:1px solid var(--line)}
+.stat .n{font-size:1.35rem;font-weight:800}.stat .l{font-size:.68rem;color:var(--muted)}
+h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 4px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.card .main{flex:1;min-width:0}
+.card .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .why{font-size:.78rem;color:var(--muted);margin-top:2px}
+.card .act{font-size:.8rem;margin-top:4px}
+.score{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;flex:none;font-size:.95rem}
+.Hot{background:var(--hot)}.Warm{background:var(--warm)}.Cold{background:var(--cold)}
+.tag{display:inline-block;font-size:.68rem;font-weight:700;padding:2px 7px;border-radius:20px;background:#eef0ec;color:#47524b;margin-right:4px}
+.tag.red{background:#fbe5e1;color:var(--hot)}.tag.amb{background:#fbefd9;color:#9a5f08}.tag.grn{background:#e2f1e7;color:var(--ok)}
+.btn{border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:.88rem;cursor:pointer;background:#eceae4;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.p{background:var(--brand);color:#fff}.btn.wa{background:#25d366;color:#fff}.btn.call{background:#1d6fd8;color:#fff}
+.btn.sm{padding:7px 10px;font-size:.78rem}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+input,select,textarea{width:100%;border:1px solid #d5d2ca;border-radius:10px;padding:10px;font:inherit;background:#fff}
+textarea{min-height:70px}
+.search{margin-bottom:10px}
+.ov{position:fixed;inset:0;background:rgba(10,20,15,.5);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.ov.open{display:flex}
+.sheet{background:#fff;width:100%;max-width:640px;max-height:94vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px 28px}
+.sheet h3{font-size:1.05rem;margin-bottom:4px}
+.q{margin:14px 0 6px;font-weight:700;font-size:.9rem}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid #d5d2ca;background:#fff;border-radius:20px;padding:8px 12px;font:inherit;font-size:.84rem;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff}
+.hist{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:8px 0;font-size:.82rem}
+.hist b{font-size:.78rem}
+.hist .t{color:var(--muted);font-size:.72rem}
+.next{background:#eef6f0;border:1px solid #cfe5d6;border-radius:12px;padding:12px;margin-top:14px;font-size:.88rem}
+.muted{color:var(--muted);font-size:.8rem}
+.empty{color:var(--muted);text-align:center;padding:24px 8px;font-size:.88rem}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#1d2420;color:#fff;padding:10px 16px;border-radius:10px;font-size:.85rem;display:none;z-index:30}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label.f{display:block;font-size:.74rem;font-weight:700;color:var(--muted);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.03em}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌿 Olivetree — Closing Desk</h1>
+  <div class="sub" id="sub">Loading…</div>
+</header>
+
+<div class="wrap" id="view"></div>
+
+<nav id="nav">
+  <button data-v="today" aria-pressed="true"><b>📞</b>Today</button>
+  <button data-v="visits"><b>🏠</b>Site visits</button>
+  <button data-v="all"><b>📋</b>All leads</button>
+  <button data-v="more"><b>⋯</b>More</button>
+</nav>
+
+<!-- Lead sheet -->
+<div class="ov" id="leadOv"><div class="sheet" id="leadSheet"></div></div>
+<!-- Setup -->
+<div class="ov" id="setupOv"><div class="sheet">
+  <h3>Sign in</h3>
+  <p class="muted">Enter your name and the PIN Bright gave you. This phone will remember it.</p>
+  <label class="f">Your name</label><input id="sName" placeholder="e.g. Priya">
+  <label class="f">PIN</label><input id="sPin" type="password" inputmode="numeric">
+  <p id="sErr" style="color:var(--hot);font-size:.85rem;margin-top:8px"></p>
+  <div class="row" style="margin-top:12px"><button class="btn p" id="sGo">Continue</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const API = localStorage.getItem('cd_api') || "https://olivetree-closing-api.britsingh20.workers.dev";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let pin = localStorage.getItem('cd_pin'), me = localStorage.getItem('cd_name');
+let leads = JSON.parse(localStorage.getItem('cd_cache') || '[]'), view = 'today', q = '';
+
+/* ---------- dates (IST) ---------- */
+const istNow = () => new Date(Date.now() + 5.5*3600e3);
+const today = () => istNow().toISOString().slice(0,10);
+const addDays = (n, from) => { const d = new Date((from || today()) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const daysBetween = (a, b) => Math.round((new Date(b+'T00:00:00Z') - new Date(a+'T00:00:00Z'))/864e5);
+const fmtD = d => { if(!d) return '—'; const n = daysBetween(today(), d);
+  return n===0?'Today':n===1?'Tomorrow':n===-1?'Yesterday':n<0?`${-n} days late`:new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'}); };
+const fmtT = iso => iso ? new Date(iso).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}) : '';
+
+/* ---------- questions the telecaller asks ---------- */
+const Q = {
+  propertyType: ['Apartment','Villa','Independent house','Commercial / office'],
+  bhk: ['1 BHK','2 BHK','3 BHK','4 BHK+','Not a home'],
+  handover: ['Already living','Keys ready','Within 1 month','1–3 months','3–6 months','6+ months / not sure'],
+  scope: ['Full home','Kitchen + wardrobes','Kitchen only','Wardrobes only','1–2 items only'],
+  budget: ['Below 3 L','3–5 L','5–8 L','8–12 L','12 L+','Not told'],
+  decision: ['Decides alone','With spouse','Whole family','Someone else decides'],
+  others: ['Only us','Talking to 1–2 others','Comparing many'],
+  area: ['Within 12 km','Outside 12 km']
+};
+const OUTCOMES = ['Interested','Call back later','Site visit fixed','Not interested now','No answer','Switched off / busy','Wrong number'];
+const STAGES = ['New','Contacted','Qualified','Site Visit Fixed','Site Visit Done','Quote Sent','Negotiation','Won','Lost','Not Reachable'];
+const CLOSED = ['Won','Lost'];
+
+/* ---------- priority score: who to call first ---------- */
+function score(l){
+  let s = 0, why = [];
+  const H = {'Already living':30,'Keys ready':30,'Within 1 month':27,'1–3 months':20,'3–6 months':11,'6+ months / not sure':4};
+  const B = {'12 L+':20,'8–12 L':18,'5–8 L':14,'3–5 L':9,'Below 3 L':4,'Not told':7};
+  const S = {'Full home':15,'Kitchen + wardrobes':11,'Kitchen only':7,'Wardrobes only':6,'1–2 items only':3};
+  const ST = {'New':14,'Contacted':4,'Qualified':10,'Site Visit Fixed':22,'Site Visit Done':24,'Quote Sent':24,'Negotiation':28};
+  s += H[l.handover] ?? 10; if (H[l.handover] >= 27) why.push('needs work now');
+  s += B[l.budget] ?? 7;    if (B[l.budget] >= 18) why.push('big budget');
+  s += S[l.scope] ?? 7;     if (l.scope === 'Full home') why.push('full home');
+  s += ST[l.stage] ?? 0;
+  if (l.decision === 'Decides alone' || l.decision === 'With spouse') s += 5;
+  if (l.others === 'Comparing many') { s -= 4; why.push('comparing many'); }
+  if (l.others === 'Talking to 1–2 others') why.push('competitor in talks');
+  if (l.area === 'Outside 12 km') s -= 8;
+  s -= Math.min((l.attempts||0)*4, 16);
+  const ageH = l.createdAt ? (Date.now() - new Date(l.createdAt))/36e5 : 999;
+  if (l.stage === 'New' && ageH < 48) { s += 10; why.unshift('fresh lead — call fast'); }
+  if (l.flag === 'Messaged again') { s += 12; why.unshift('messaged again'); }
+  if (CLOSED.includes(l.stage)) s = 0;
+  s = Math.max(0, Math.min(100, Math.round(s)));
+  const temp = s >= 65 ? 'Hot' : s >= 40 ? 'Warm' : 'Cold';
+  return { s, temp, why };
+}
+
+/* ---------- follow-up rules: what happens after each call ---------- */
+function plan(l, outcome, opts){
+  const n = {};
+  const gap = {'Already living':2,'Keys ready':2,'Within 1 month':3,'1–3 months':6,'3–6 months':12,'6+ months / not sure':25}[l.handover] ?? 4;
+  switch(outcome){
+    case 'No answer': case 'Switched off / busy': {
+      const a = (l.attempts||0) + 1; n.attempts = a;
+      if (a >= 6) { n.stage = 'Not Reachable'; n.nextFollowUp = addDays(10); n.nextAction = 'Send a reel on WhatsApp, try once more in 10 days'; }
+      else { n.nextFollowUp = addDays([0,1,1,2,4][a-1] ?? 4); n.nextAction = a===1 ? 'Try again this evening' : `Call again (try ${a+1}). Send WhatsApp: "Called you about your interior enquiry"`; }
+      if (l.stage === 'New') n.stage = 'Contacted';
+      break; }
+    case 'Wrong number': n.stage='Lost'; n.lostReason='Wrong number'; n.nextFollowUp=''; n.nextAction=''; break;
+    case 'Not interested now': n.stage='Lost'; n.lostReason=opts.lostReason||'Not interested'; n.nextFollowUp=addDays(60); n.nextAction='Check back in 2 months — plans may change'; break;
+    case 'Site visit fixed':
+      n.stage='Site Visit Fixed'; n.attempts=0;
+      n.nextFollowUp = opts.visitDate ? addDays(-1, opts.visitDate) : addDays(1);
+      if (n.nextFollowUp < today()) n.nextFollowUp = today();
+      n.nextAction = 'Confirm the visit the day before. Share location + designer name on WhatsApp'; break;
+    case 'Call back later':
+      n.attempts=0; if (l.stage==='New') n.stage='Contacted';
+      n.nextFollowUp = opts.callbackDate || addDays(1); n.nextAction='Call back as promised'; break;
+    case 'Interested': default: {
+      n.attempts=0;
+      const ready = ['Already living','Keys ready','Within 1 month'].includes(l.handover);
+      if (['New','Contacted'].includes(l.stage)) n.stage = l.handover ? 'Qualified' : 'Contacted';
+      if (ready && ['New','Contacted','Qualified'].includes(n.stage || l.stage)) { n.nextFollowUp=addDays(1); n.nextAction='Fix the site visit now — offer 2 time slots'; }
+      else if (l.stage==='Quote Sent') { n.nextFollowUp=addDays(2); n.nextAction='Ask what they felt about the quote; offer a small revision'; }
+      else if (l.stage==='Negotiation') { n.nextFollowUp=addDays(1); n.nextAction='Bright to call and close'; }
+      else if (l.stage==='Site Visit Done') { n.nextFollowUp=addDays(2); n.nextAction='Send 3D design / quote'; }
+      else { n.nextFollowUp=addDays(gap); n.nextAction='Keep warm — send a matching reel, ask about handover date'; }
+    }
+  }
+  return n;
+}
+
+/* ---------- API ---------- */
+async function api(path, opt={}){
+  const r = await fetch(API+path, {...opt, headers:{'X-Pin':pin,'Content-Type':'application/json'}, cache:'no-store'});
+  const d = await r.json().catch(()=>({ok:false}));
+  if (!d.ok && (d.error==='pin'||d.error==='locked')) { showSetup(d.error==='locked'?'Too many wrong PINs. Wait 15 minutes.':'Wrong PIN.'); throw new Error('pin'); }
+  return d;
+}
+async function load(){
+  if (!pin) return;
+  try { const d = await api('/leads'); if (d.ok){ leads = d.leads; localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}`; render(); } }
+  catch(e){ if (e.message!=='pin') $('sub').textContent = 'Offline — showing saved copy'; render(); }
+}
+async function save(l){
+  const i = leads.findIndex(x=>x.id===l.id); if (i>-1) leads[i]=l; else leads.push(l); render();
+  const d = await api('/leads',{method:'POST',body:JSON.stringify({lead:l})});
+  if (d.ok){ const j = leads.findIndex(x=>x.id===(l.id||d.lead.id)); if (j>-1) leads[j]=d.lead; else leads.push(d.lead); localStorage.setItem('cd_cache', JSON.stringify(leads)); render(); toast('Saved'); return d.lead; }
+  if (d.error==='duplicate'){ toast('This number is already in the list'); openLead(d.lead.id); return null; }
+  toast('Could not save — check internet'); return null;
+}
+function toast(t){ const e=$('toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2200); }
+
+/* ---------- views ---------- */
+function card(l, mode){
+  const sc = score(l);
+  const due = l.nextFollowUp && l.nextFollowUp <= today();
+  const late = l.nextFollowUp && l.nextFollowUp < today();
+  const tags = [
+    `<span class="tag">${esc(l.stage)}</span>`,
+    late?`<span class="tag red">${fmtD(l.nextFollowUp)}</span>`:due?`<span class="tag amb">Due today</span>`:'',
+    l.visitDate?`<span class="tag grn">Visit ${fmtD(l.visitDate)}${l.visitTime?' '+esc(l.visitTime):''}</span>`:'',
+    l.attempts?`<span class="tag">${l.attempts} missed</span>`:''
+  ].join('');
+  return `<div class="card" data-id="${esc(l.id)}">
+    <div class="score ${sc.temp}">${sc.s}</div>
+    <div class="main"><div class="nm">${esc(l.name||'No name')} <span class="muted">${esc(l.phone)}</span></div>
+      <div class="why">${tags}</div>
+      ${mode!=='brief' && (l.nextAction||sc.why.length)?`<div class="act">➜ ${esc(l.nextAction||sc.why.join(' · '))}</div>`:''}
+    </div>
+    <a class="btn call sm" href="tel:+91${esc(l.phone)}" onclick="event.stopPropagation()">📞</a>
+  </div>`;
+}
+const open = () => leads.filter(l=>!CLOSED.includes(l.stage));
+const byScore = (a,b) => score(b).s - score(a).s;
+
+function render(){
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view));
+  const v = $('view'); const t = today();
+  if (view==='today'){
+    const fresh = open().filter(l=>l.stage==='New').sort(byScore);
+    const due = open().filter(l=>l.stage!=='New' && l.nextFollowUp && l.nextFollowUp<=t).sort(byScore);
+    const noDate = open().filter(l=>l.stage!=='New' && !l.nextFollowUp);
+    const hot = open().filter(l=>score(l).temp==='Hot').length;
+    const visitsWeek = open().filter(l=>l.visitDate && l.visitDate>=t && l.visitDate<=addDays(7)).length;
+    v.innerHTML = `
+      <div class="stats">
+        <div class="stat"><div class="n" style="color:var(--hot)">${fresh.length+due.length}</div><div class="l">Calls today</div></div>
+        <div class="stat"><div class="n">${hot}</div><div class="l">Hot leads</div></div>
+        <div class="stat"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></div>
+        <div class="stat"><div class="n">${open().length}</div><div class="l">Open leads</div></div>
+      </div>
+      <h2>🆕 New inquiries — call within 1 hour (${fresh.length})</h2>
+      ${fresh.map(l=>card(l)).join('') || '<div class="empty">No new inquiries waiting 👍</div>'}
+      <h2>📞 Follow-ups due — highest score first (${due.length})</h2>
+      ${due.map(l=>card(l)).join('') || '<div class="empty">All follow-ups done for today 🎉</div>'}
+      ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
+  }
+  if (view==='visits'){
+    const vs = open().filter(l=>l.visitDate).sort((a,b)=>(a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
+    const up = vs.filter(l=>l.visitDate>=t), past = vs.filter(l=>l.visitDate<t && l.stage==='Site Visit Fixed');
+    v.innerHTML = `<h2>Upcoming site visits</h2>${up.map(l=>card(l)).join('')||'<div class="empty">No visits booked yet</div>'}
+      ${past.length?`<h2>Visit date passed — mark done or reschedule</h2>${past.map(l=>card(l)).join('')}`:''}`;
+  }
+  if (view==='all'){
+    const list = leads.filter(l=>!q || (l.name+' '+l.phone+' '+(l.notes||'')+' '+(l.areaName||'')).toLowerCase().includes(q)).sort(byScore);
+    v.innerHTML = `<input class="search" id="q" placeholder="Search name, number, area…" value="${esc(q)}">
+      <div class="row" style="margin-bottom:10px"><button class="btn p sm" id="addBtn">＋ Add lead</button>
+      <span class="muted" style="align-self:center">${list.length} leads</span></div>
+      ${STAGES.map(s=>{const g=list.filter(l=>l.stage===s); return g.length?`<h2>${s} (${g.length})</h2>${g.map(l=>card(l)).join('')}`:''}).join('')||'<div class="empty">No leads yet</div>'}`;
+    $('q').oninput = e => { q = e.target.value.toLowerCase(); const pos=e.target.selectionStart; render(); const n=$('q'); n.focus(); n.setSelectionRange(pos,pos); };
+    $('addBtn').onclick = () => editLead({stage:'New', source:'WhatsApp', nextFollowUp: today()});
+  }
+  if (view==='more'){
+    v.innerHTML = `
+      <h2>Daily report for Claude</h2>
+      <div class="card" style="display:block"><p class="muted">Copies today's calls, feedback and the hot list. Paste it in the Claude chat and Claude will tell you who to push, what to say and when to visit.</p>
+      <div class="row" style="margin-top:10px"><button class="btn p" id="repBtn">📋 Copy today's report</button><button class="btn" id="repAll">Copy full pipeline</button></div></div>
+      <h2>Bulk import old leads</h2>
+      <div class="card" style="display:block"><p class="muted">Paste one lead per line: <b>name, phone, notes</b>. Same number is never added twice.</p>
+      <textarea id="imp" rows="6" placeholder="Ramesh, 9876543210, 3BHK Saravanampatti, keys in Jan, asked kitchen quote"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn p" id="impBtn">Import</button></div></div>
+      <h2>Meta lead forms</h2>
+      <div class="card" style="display:block"><p class="muted">New Meta form leads come in on their own every 30 minutes.</p>
+      <div class="row" style="margin-top:8px"><button class="btn" id="metaBtn">Check Meta now</button></div></div>
+      <h2>Account</h2>
+      <div class="row"><button class="btn" id="outBtn">Change name / PIN</button><button class="btn" id="refBtn">⟳ Refresh</button></div>`;
+    $('repBtn').onclick = () => copy(report(false));
+    $('repAll').onclick = () => copy(report(true));
+    $('impBtn').onclick = doImport;
+    $('metaBtn').onclick = async () => { const d = await api('/meta/pull',{method:'POST'}); toast(d.ok?`${d.added} new Meta leads`:(d.error||'Failed')); load(); };
+    $('outBtn').onclick = () => showSetup('');
+    $('refBtn').onclick = load;
+  }
+}
+$('view').addEventListener('click', e => { const c = e.target.closest('.card[data-id]'); if (c) openLead(c.dataset.id); });
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ view=b.dataset.v; render(); scrollTo(0,0);} });
+
+/* ---------- lead sheet ---------- */
+function openLead(id){
+  const l = leads.find(x=>x.id===id); if (!l) return;
+  const sc = score(l);
+  const facts = ['propertyType','bhk','handover','scope','budget','decision','others','area'].map(k=>l[k]?`<span class="tag">${esc(l[k])}</span>`:'').join('');
+  const wa = `https://wa.me/91${l.phone}?text=${encodeURIComponent(`Hi ${l.name||''}, this is from Olivetree Interiors regarding your interior enquiry.`)}`;
+  $('leadSheet').innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <div><h3>${esc(l.name||'No name')}</h3><div class="muted">${esc(l.phone)} · ${esc(l.source||'')}${l.areaName?' · '+esc(l.areaName):''}</div></div>
+      <div class="score ${sc.temp}">${sc.s}</div></div>
+    <div style="margin:10px 0">${`<span class="tag">${esc(l.stage)}</span>`}${facts}</div>
+    ${l.firstMessage?`<div class="muted">First message: “${esc(l.firstMessage)}”</div>`:''}
+    <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:''}</span></div>
+    <div class="row" style="margin-top:12px">
+      <a class="btn call" href="tel:+91${esc(l.phone)}">📞 Call</a>
+      <a class="btn wa" href="${wa}" target="_blank">WhatsApp</a>
+      <button class="btn p" id="logBtn">✍️ Log this call</button>
+      <button class="btn" id="editBtn">Edit</button>
+    </div>
+    ${l.notes?`<h2>Notes</h2><div style="white-space:pre-wrap;font-size:.88rem">${esc(l.notes)}</div>`:''}
+    <h2>History</h2>
+    ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
+    <div class="row" style="margin-top:16px"><button class="btn" onclick="closeOv()">Close</button></div>`;
+  $('logBtn').onclick = () => logCall(l);
+  $('editBtn').onclick = () => editLead(l);
+  $('leadOv').classList.add('open');
+}
+function closeOv(){ $('leadOv').classList.remove('open'); }
+$('leadOv').addEventListener('click', e => { if (e.target.id==='leadOv') closeOv(); });
+
+function chips(key, opts, val){ return `<div class="chips" data-k="${key}">${opts.map(o=>`<button type="button" aria-pressed="${o===val}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`; }
+function wireChips(root, state){
+  root.querySelectorAll('.chips').forEach(c => c.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const k = c.dataset.k;
+    state[k] = state[k]===b.dataset.o ? '' : b.dataset.o;
+    c.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x.dataset.o===state[k]));
+    if (state._onchange) state._onchange(k);
+  }));
+}
+
+/* Guided call feedback: one screen, questions only shown when the call was answered */
+function logCall(l){
+  const st = { outcome:'' };
+  ['propertyType','bhk','handover','scope','budget','decision','others','area'].forEach(k=>st[k]=l[k]||'');
+  const sh = $('leadSheet');
+  sh.innerHTML = `<h3>Call with ${esc(l.name||l.phone)}</h3><p class="muted">Tap what the customer said. Skip what you didn't ask.</p>
+    <div class="q">1. What happened on the call?</div>${chips('outcome', OUTCOMES, '')}
+    <div id="ans" hidden>
+      <div class="q">2. Where is the property?</div><input id="fArea" placeholder="Area / apartment name" value="${esc(l.areaName||'')}">${chips('area',Q.area,st.area)}
+      <div class="q">3. Type of property</div>${chips('propertyType',Q.propertyType,st.propertyType)}
+      <div class="q">4. Size</div>${chips('bhk',Q.bhk,st.bhk)}
+      <div class="q">5. When will they get the keys / start work?</div>${chips('handover',Q.handover,st.handover)}
+      <div class="q">6. What work do they want?</div>${chips('scope',Q.scope,st.scope)}
+      <div class="q">7. Budget in mind</div>${chips('budget',Q.budget,st.budget)}
+      <div class="q">8. Who decides?</div>${chips('decision',Q.decision,st.decision)}
+      <div class="q">9. Talking to other interior companies?</div>${chips('others',Q.others,st.others)}
+    </div>
+    <div id="visitBox" hidden><div class="q">Site visit date & time</div><div class="grid2"><input type="date" id="fVd" min="${today()}"><input type="time" id="fVt" value="11:00"></div></div>
+    <div id="cbBox" hidden><div class="q">Call back on</div><input type="date" id="fCb" min="${today()}" value="${addDays(1)}"></div>
+    <div id="lostBox" hidden><div class="q">Why not interested?</div>${chips('lostReason',['Budget too high','Already gave to someone','Doing it themselves','Plan dropped / postponed','Location too far'],'')}</div>
+    <div class="q">What did they say? (short)</div><textarea id="fSum" placeholder="e.g. Keys on 20 Jan. Wants modular kitchen + 3 wardrobes. Wife will also come for the visit."></textarea>
+    <div class="next" id="plan">Choose what happened on the call.</div>
+    <div class="row" style="margin-top:14px"><button class="btn p" id="saveCall">Save</button><button class="btn" id="cancelCall">Cancel</button></div>`;
+  const showPlan = () => {
+    const o = st.outcome; const answered = o && !['No answer','Switched off / busy','Wrong number'].includes(o);
+    $('ans').hidden = !answered || o==='Not interested now';
+    $('visitBox').hidden = o!=='Site visit fixed'; $('cbBox').hidden = o!=='Call back later'; $('lostBox').hidden = o!=='Not interested now';
+    if (!o){ $('plan').textContent='Choose what happened on the call.'; return; }
+    const p = plan({...l, ...st}, o, {visitDate:$('fVd').value, callbackDate:$('fCb').value, lostReason:st.lostReason});
+    $('plan').innerHTML = `<b>Next step:</b> ${esc(p.nextAction||'None — lead closed')}<br><span class="muted">Next call: ${p.nextFollowUp?fmtD(p.nextFollowUp):'—'}${p.stage?` · Stage → ${esc(p.stage)}`:''}</span>`;
+  };
+  st._onchange = showPlan; wireChips(sh, st);
+  ['fVd','fCb'].forEach(id=>$(id).addEventListener('change', showPlan));
+  $('cancelCall').onclick = () => openLead(l.id);
+  $('saveCall').onclick = async () => {
+    if (!st.outcome) return toast('Choose what happened on the call');
+    if (st.outcome==='Site visit fixed' && !$('fVd').value) return toast('Pick the site visit date');
+    const upd = {...l};
+    ['propertyType','bhk','handover','scope','budget','decision','others','area'].forEach(k=>{ if (st[k]) upd[k]=st[k]; });
+    if ($('fArea').value.trim()) upd.areaName = $('fArea').value.trim();
+    const p = plan(upd, st.outcome, {visitDate:$('fVd').value, callbackDate:$('fCb').value, lostReason:st.lostReason});
+    Object.assign(upd, p);
+    if (st.outcome==='Site visit fixed'){ upd.visitDate=$('fVd').value; upd.visitTime=$('fVt').value; }
+    delete upd.flag;
+    upd.lastContact = new Date().toISOString();
+    const facts = ['handover','scope','budget','bhk'].map(k=>st[k]).filter(Boolean).join(', ');
+    upd.history = [...(l.history||[]), {at:upd.lastContact, by:me, outcome:st.outcome, summary:[$('fSum').value.trim(), facts].filter(Boolean).join(' — ')}];
+    const saved = await save(upd); if (saved) openLead(saved.id);
+  };
+}
+
+function editLead(l){
+  const isNew = !l.id; const st = {stage:l.stage||'New'};
+  $('leadSheet').innerHTML = `<h3>${isNew?'Add lead':'Edit lead'}</h3>
+    <label class="f">Name</label><input id="eN" value="${esc(l.name||'')}">
+    <label class="f">Phone</label><input id="eP" inputmode="tel" value="${esc(l.phone||'')}">
+    <div class="grid2"><div><label class="f">Source</label><select id="eS">${['WhatsApp','Meta Ad (WhatsApp)','Meta Lead Form','Instagram','Referral','Walk-in','Other'].map(s=>`<option ${s===l.source?'selected':''}>${s}</option>`).join('')}</select></div>
+    <div><label class="f">Next call</label><input type="date" id="eF" value="${esc(l.nextFollowUp||'')}"></div></div>
+    <label class="f">Stage</label>${chips('stage',STAGES,st.stage)}
+    <div class="grid2"><div><label class="f">Site visit date</label><input type="date" id="eVd" value="${esc(l.visitDate||'')}"></div><div><label class="f">Time</label><input type="time" id="eVt" value="${esc(l.visitTime||'')}"></div></div>
+    <label class="f">Quote amount (₹)</label><input id="eQ" inputmode="numeric" value="${esc(l.quote||'')}">
+    <label class="f">Next step</label><input id="eA" value="${esc(l.nextAction||'')}">
+    <label class="f">Notes</label><textarea id="eNo">${esc(l.notes||'')}</textarea>
+    <div class="row" style="margin-top:14px"><button class="btn p" id="eSave">Save</button>
+    ${isNew?'':'<button class="btn" id="eDel" style="color:var(--hot)">Delete</button>'}<button class="btn" id="eCancel">Cancel</button></div>`;
+  wireChips($('leadSheet'), st);
+  $('eCancel').onclick = () => isNew ? closeOv() : openLead(l.id);
+  if (!isNew) $('eDel').onclick = async () => { if (!confirm('Delete this lead?')) return; await api('/leads/'+encodeURIComponent(l.id),{method:'DELETE'}); leads=leads.filter(x=>x.id!==l.id); closeOv(); render(); };
+  $('eSave').onclick = async () => {
+    const phone = $('eP').value.replace(/\D/g,'').slice(-10); if (phone.length!==10) return toast('Enter a 10-digit phone');
+    const upd = {...l, name:$('eN').value.trim(), phone, source:$('eS').value, nextFollowUp:$('eF').value, stage:st.stage||'New',
+      visitDate:$('eVd').value, visitTime:$('eVt').value, quote:$('eQ').value.trim(), nextAction:$('eA').value.trim(), notes:$('eNo').value.trim()};
+    if (isNew) upd.history=[{at:new Date().toISOString(),by:me,outcome:'Added by hand',summary:upd.notes}];
+    const s = await save(upd); if (s) openLead(s.id);
+  };
+  $('leadOv').classList.add('open');
+}
+
+/* ---------- import + report ---------- */
+async function doImport(){
+  const rows = $('imp').value.split('\n').map(r=>r.trim()).filter(Boolean).map(r=>{
+    const ph = (r.match(/(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}/)||[''])[0];
+    const parts = r.replace(ph,'').split(',').map(x=>x.trim()).filter(Boolean);
+    return { name: parts[0]||'', phone: ph, notes: parts.slice(1).join(', '), source:'Old lead (imported)', stage:'Contacted', nextFollowUp: today() };
+  }).filter(x=>x.phone);
+  if (!rows.length) return toast('No phone numbers found');
+  const d = await api('/leads/import',{method:'POST',body:JSON.stringify({leads:rows})});
+  toast(d.ok?`Added ${d.added}, matched ${d.merged}`:'Import failed'); $('imp').value=''; load();
+}
+function report(full){
+  const t = today(); const lines = [`OLIVETREE CLOSING REPORT — ${t} (by ${me})`, ''];
+  const calls = []; leads.forEach(l=>(l.history||[]).forEach(h=>{ if (h.at && fmtT(h.at) && new Date(new Date(h.at).getTime()+5.5*3600e3).toISOString().slice(0,10)===t) calls.push([l,h]); }));
+  lines.push(`CALLS TODAY: ${calls.length}`);
+  calls.forEach(([l,h])=>lines.push(`- ${l.name||'?'} (${l.phone}) | ${h.outcome} | ${h.summary||''} | stage ${l.stage} | score ${score(l).s}`));
+  const list = (full ? open() : open().filter(l=>score(l).temp!=='Cold' || (l.nextFollowUp && l.nextFollowUp<=addDays(1)))).sort(byScore);
+  lines.push('', full?`FULL PIPELINE (${list.length})`:`HOT/WARM + DUE (${list.length})`);
+  list.forEach(l=>lines.push(`- [${score(l).s} ${score(l).temp}] ${l.name||'?'} ${l.phone} | ${l.stage} | ${[l.areaName,l.propertyType,l.bhk,l.handover,l.scope,l.budget,l.decision,l.others].filter(Boolean).join(', ')} | next ${l.nextFollowUp||'-'}: ${l.nextAction||''}${l.visitDate?` | visit ${l.visitDate} ${l.visitTime||''}`:''}${l.quote?` | quote ₹${l.quote}`:''}${l.attempts?` | missed ${l.attempts}`:''}`));
+  const lost = leads.filter(l=>l.stage==='Lost' && (l.history||[]).some(h=>h.at && h.at.slice(0,10)>=addDays(-1)));
+  if (lost.length){ lines.push('', 'LOST TODAY'); lost.forEach(l=>lines.push(`- ${l.name} ${l.phone}: ${l.lostReason||''}`)); }
+  return lines.join('\n');
+}
+async function copy(t){ try{ await navigator.clipboard.writeText(t); toast('Copied — paste it in Claude'); }catch(e){ const a=document.createElement('textarea'); a.value=t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('Copied'); } }
+
+/* ---------- sign in ---------- */
+function showSetup(msg){ $('sName').value=me||''; $('sPin').value=''; $('sErr').textContent=msg||''; $('setupOv').classList.add('open'); }
+$('sGo').onclick = async () => {
+  const n=$('sName').value.trim(), p=$('sPin').value.trim(); if(!n||!p){ $('sErr').textContent='Enter your name and PIN'; return; }
+  pin=p; me=n;
+  try { const d = await api('/leads'); if (!d.ok) return;
+    localStorage.setItem('cd_pin',p); localStorage.setItem('cd_name',n); $('setupOv').classList.remove('open'); leads=d.leads; render(); load();
+  } catch(e){ if (e.message!=='pin') $('sErr').textContent='Cannot reach the server. Check internet.'; }
+};
+render();
+if (!pin || !me) showSetup(''); else load();
+setInterval(()=>{ if (document.visibilityState==='visible' && !$('leadOv').classList.contains('open')) load(); }, 120000);
+</script>
+</body>
+</html>
