@@ -26,7 +26,7 @@ nav button{flex:1;border:0;background:none;padding:10px 4px 12px;font-size:.74re
 nav button b{display:block;font-size:1.15rem;margin-bottom:2px}
 nav button[aria-pressed=true]{color:var(--brand)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
-.stat{background:var(--card);border-radius:12px;padding:10px;text-align:center;border:1px solid var(--line)}
+.stat{font:inherit;color:inherit;cursor:pointer;background:var(--card);border-radius:12px;padding:10px;text-align:center;border:1px solid var(--line)}
 .stat .n{font-size:1.35rem;font-weight:800}.stat .l{font-size:.68rem;color:var(--muted)}
 h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 4px 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
@@ -112,6 +112,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const DEMO = new URLSearchParams(location.search).has('demo');
 let pin = localStorage.getItem('cd_pin'), me = localStorage.getItem('cd_name');
 if (DEMO) { pin = 'demo'; me = 'Demo'; }
+let listFilter = 'hot';
 let leads = new URLSearchParams(location.search).has('demo') ? [] : JSON.parse(localStorage.getItem('cd_cache') || '[]'), view = 'today', q = '';
 
 /* ---------- dates (IST) ---------- */
@@ -141,31 +142,40 @@ const CLOSED = ['Won','Lost'];
 
 /* ---------- priority score: who to call first ---------- */
 function score(l){
-  let s = 0, why = [];
+  let s = 0; const why = [], parts = [];
+  const add = (pts, label) => { if (!pts) return; s += pts; parts.push({pts, label}); };
   const H = {'Already living':30,'Keys ready':30,'Within 1 month':27,'1–3 months':20,'3–6 months':11,'6+ months / not sure':4};
   const B = {'12 L+':20,'8–12 L':18,'5–8 L':14,'3–5 L':9,'Below 3 L':4,'Not told':7};
   const S = {'Full home':15,'Kitchen + wardrobes':11,'Kitchen only':7,'Wardrobes only':6,'1–2 items only':3};
   const ST = {'New':14,'Contacted':4,'Qualified':10,'Site Visit Fixed':22,'Site Visit Done':24,'Quote Sent':24,'Negotiation':28};
-  s += H[l.handover] ?? 10; if (H[l.handover] >= 27) why.push('needs work now');
-  s += B[l.budget] ?? 7;    if (B[l.budget] >= 18) why.push('big budget');
-  s += S[l.scope] ?? 7;     if (l.scope === 'Full home') why.push('full home');
-  s += ST[l.stage] ?? 0;
-  if (l.decision === 'Decides alone' || l.decision === 'With spouse') s += 5;
-  if (l.others === 'Comparing many') { s -= 4; why.push('comparing many'); }
+  add(H[l.handover] ?? 10, l.handover ? `Keys / start: ${l.handover}` : 'Key date not known yet');
+  if (H[l.handover] >= 27) why.push('needs work now');
+  add(B[l.budget] ?? 7, l.budget ? `Budget: ${l.budget}` : 'Budget not known yet');
+  if (B[l.budget] >= 18) why.push('big budget');
+  add(S[l.scope] ?? 7, l.scope ? `Work: ${l.scope}` : 'Work wanted not known yet');
+  if (l.scope === 'Full home') why.push('full home');
+  add(ST[l.stage] ?? 0, `Stage: ${l.stage}`);
+  if (l.decision === 'Decides alone' || l.decision === 'With spouse') add(5, `Decision maker on the call (${l.decision})`);
+  if (l.others === 'Comparing many') { add(-4, 'Comparing many companies'); why.push('comparing many'); }
   if (l.others === 'Talking to 1–2 others') why.push('competitor in talks');
-  if (l.area === 'Outside 12 km') s -= 8;
-  s -= Math.min((l.attempts||0)*4, 16);
+  if (l.area === 'Outside 12 km') add(-8, 'Outside 12 km');
+  if (l.attempts) add(-Math.min(l.attempts*4, 16), `${l.attempts} missed call${l.attempts>1?'s':''}`);
   const ageH = l.createdAt ? (Date.now() - new Date(l.createdAt))/36e5 : 999;
-  if (l.stage === 'New' && ageH < 48) { s += 10; why.unshift('fresh lead — call fast'); }
-  if (l.mood === 'Hot') { s += 8; why.push('hot on last call'); }
-  if (l.mood === 'Cold') s -= 8;
+  if (l.stage === 'New' && ageH < 48) { add(10, 'Enquired in the last 48 hours'); why.unshift('fresh lead — call fast'); }
+  if (l.mood === 'Hot') { add(10, 'Showed strong interest (asked price / plan / visit)'); why.unshift('strong interest'); }
+  if (l.mood === 'Cold') add(-8, 'Cold on the last call');
   if (l.objections && l.objections.length) why.push('objection: ' + l.objections[0]);
-  if (l.flag === 'Messaged again') { s += 12; why.unshift('messaged again'); }
+  if (l.flag === 'Messaged again') { add(12, 'Messaged again'); why.unshift('messaged again'); }
   if (CLOSED.includes(l.stage)) s = 0;
   s = Math.max(0, Math.min(100, Math.round(s)));
-  const temp = s >= 65 ? 'Hot' : s >= 40 ? 'Warm' : 'Cold';
-  return { s, temp, why };
+  let temp = s >= 65 ? 'Hot' : s >= 40 ? 'Warm' : 'Cold';
+  if (l.mood === 'Hot' && !CLOSED.includes(l.stage)) temp = 'Hot';
+  return { s, temp, why, parts };
 }
+const HOT_RULES = `<div class="ai" style="background:#fff4f1;border-color:#f3d2ca"><b>How a lead becomes 🔥 Hot</b><br>
+  Every lead gets a score out of 100. <b>65 or more = Hot</b>, 40–64 = Warm, below 40 = Cold.
+  A lead is also Hot when the customer showed strong interest — asked price or sq-ft rate, sent a plan, or the AI heard it on the call.<br>
+  <span class="muted">Biggest points: keys ready / living there (+30), budget ₹8 L+ (+18–20), full home (+15), site visit or quote stage (+22–28), new enquiry in 48 h (+10). Missed calls and "outside 12 km" reduce it. Open any lead to see its exact points.</span></div>`;
 
 /* ---------- follow-up rules: what happens after each call ---------- */
 function plan(l, outcome, opts){
@@ -348,7 +358,7 @@ const open = () => leads.filter(l=>!CLOSED.includes(l.stage));
 const byScore = (a,b) => score(b).s - score(a).s;
 
 function render(){
-  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view || (view==='wa' && b.dataset.v==='today')));
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view || ((view==='wa'||view==='list') && b.dataset.v==='today')));
   const v = $('view'); const t = today();
   if (view==='today'){
     const pend = pendingCalls();
@@ -362,10 +372,10 @@ function render(){
       <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
       <button class="btn wa" id="touchBtn" style="width:100%;padding:14px;margin-bottom:4px">💬 Morning WhatsApp — ${touchList().filter(l=>l.lastWhatsApp!==today()).length} to send</button>
       <div class="stats" style="margin-top:12px">
-        <div class="stat"><div class="n" style="color:var(--hot)">${pend.length}</div><div class="l">Calls pending</div></div>
-        <div class="stat"><div class="n">${hot}</div><div class="l">Hot leads</div></div>
-        <div class="stat"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></div>
-        <div class="stat"><div class="n">${open().length}</div><div class="l">Open leads</div></div>
+        <button class="stat" data-f="pending"><div class="n" style="color:var(--hot)">${pend.length}</div><div class="l">Calls pending</div></button>
+        <button class="stat" data-f="hot"><div class="n">${hot}</div><div class="l">Hot leads 🔥</div></button>
+        <button class="stat" data-f="visits"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></button>
+        <button class="stat" data-f="open"><div class="n">${open().length}</div><div class="l">Open leads</div></button>
       </div>
       <h2>📞 Call list — in this order (${pend.length})</h2>
       ${pend.map(l=>card(l)).join('') || '<div class="empty">No calls pending right now 👍</div>'}
@@ -375,8 +385,23 @@ function render(){
     $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
     if ($('pushBtn')) $('pushBtn').onclick = enablePush;
     if ($('nextCall')) $('nextCall').onclick = () => openLead(pend[0].id);
+    v.querySelectorAll('.stat[data-f]').forEach(b => b.onclick = () => { listFilter = b.dataset.f; view = 'list'; render(); scrollTo(0,0); });
   }
   if (view==='wa'){ renderTouches(v); }
+  if (view==='list'){
+    const f = listFilter, pend = pendingCalls();
+    const sets = {
+      pending: ['📞 Calls pending', pend],
+      hot: ['🔥 Hot leads', open().filter(l=>score(l).temp==='Hot').sort(byScore)],
+      visits: ['🏠 Site visits in the next 7 days', open().filter(l=>l.visitDate && l.visitDate>=t && l.visitDate<=addDays(7)).sort((a,b)=>a.visitDate.localeCompare(b.visitDate))],
+      open: ['📋 All open leads', open().sort(byScore)]
+    };
+    const [title, list] = sets[f] || sets.open;
+    v.innerHTML = `<button class="btn sm" id="backBtn" style="margin-bottom:8px">← Back</button><h2>${title} (${list.length})</h2>
+      ${f==='hot'?HOT_RULES:''}
+      ${list.map(l=>card(l)).join('') || `<div class="empty">${f==='hot'?'No Hot leads yet. Leads turn Hot after a good call — keys ready, budget and full-home work — or when they ask for price / plan.':'Nothing here yet.'}</div>`}`;
+    $('backBtn').onclick = () => { view='today'; render(); };
+  }
   if (view==='visits'){
     const vs = open().filter(l=>l.visitDate).sort((a,b)=>(a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
     const up = vs.filter(l=>l.visitDate>=t), past = vs.filter(l=>l.visitDate<t && l.stage==='Site Visit Fixed');
@@ -438,6 +463,9 @@ function openLead(id){
       <div><h3>${esc(l.name||'No name')}</h3><div class="muted">${esc(l.phone)} · ${esc(l.source||'')}${l.areaName?' · '+esc(l.areaName):''}</div></div>
       <div class="score ${sc.temp}">${sc.s}</div></div>
     <div style="margin:10px 0">${`<span class="tag">${esc(l.stage)}</span>`}${facts}</div>
+    <details style="margin:6px 0 4px"><summary class="muted" style="cursor:pointer">Why score ${sc.s} · ${sc.temp}?</summary>
+      <div class="ai" style="margin-top:6px">${sc.parts.map(p=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(p.label)}</span><b style="color:${p.pts<0?'var(--hot)':'var(--ok)'}">${p.pts>0?'+':''}${p.pts}</b></div>`).join('')}
+      <div style="border-top:1px solid #e2d2f2;margin-top:6px;padding-top:6px;display:flex;justify-content:space-between"><b>Total</b><b>${sc.s} / 100 → ${sc.temp}${l.mood==='Hot'&&sc.s<65?' (Hot because of strong interest)':''}</b></div></div></details>
     ${l.firstMessage?`<div class="muted">First message: “${esc(l.firstMessage)}”</div>`:''}
     <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:''}</span></div>
     <div class="row" style="margin-top:12px">
