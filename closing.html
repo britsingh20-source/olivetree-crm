@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Olivetree — Closing Desk</title>
 <meta name="theme-color" content="#1f5c3a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Closing Desk">
 <style>
 :root{--bg:#f3f1ec;--card:#fff;--ink:#1d2420;--muted:#6c746f;--line:#e4e1da;--brand:#1f5c3a;--brand2:#2f7d52;
 --hot:#c8412b;--warm:#d98a1c;--cold:#6d8aa8;--ok:#2f7d52;--r:14px}
@@ -57,6 +61,15 @@ textarea{min-height:70px}
 .mic.rec{background:var(--hot);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.75}}
 .ai{background:#f5eefb;border:1px solid #e2d2f2;border-radius:12px;padding:10px 12px;font-size:.85rem;margin-top:8px}
+.sess{background:linear-gradient(135deg,#1f5c3a,#2f7d52);color:#fff;border-radius:16px;padding:14px;margin-bottom:12px}
+.sess .t{font-size:.78rem;opacity:.85;text-transform:uppercase;letter-spacing:.05em}
+.sess .big{font-size:1.25rem;font-weight:800;margin:4px 0}
+.sess .bar{height:8px;background:rgba(255,255,255,.25);border-radius:8px;overflow:hidden;margin:8px 0}
+.sess .bar i{display:block;height:100%;background:#9be29b}
+.sess .slots{display:flex;gap:6px;margin-top:8px}
+.sess .slots span{flex:1;text-align:center;font-size:.68rem;padding:5px 2px;border-radius:8px;background:rgba(255,255,255,.12)}
+.sess .slots span.on{background:#fff;color:var(--brand);font-weight:800}
+.sess .btn{background:#fff;color:var(--brand);width:100%;margin-top:8px;padding:12px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 label.f{display:block;font-size:.74rem;font-weight:700;color:var(--muted);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.03em}
 </style>
@@ -214,6 +227,77 @@ function demoApi(path, opt){
   return {ok:false};
 }
 
+/* ---------- calling sessions (same rules as the reminder server) ---------- */
+const SESS = [
+  {k:'M', name:'Morning',   s:11*60,    e:12*60+30, label:'11:00–12:30'},
+  {k:'A', name:'Afternoon', s:14*60+30, e:16*60+30, label:'2:30–4:30'},
+  {k:'E', name:'Evening',   s:19*60+15, e:20*60+50, label:'7:15–8:50'}
+];
+const istMin = d => { const t = new Date((d? new Date(d):new Date()).getTime()+5.5*3600e3); return {day:t.toISOString().slice(0,10), min:t.getUTCHours()*60+t.getUTCMinutes()}; };
+const sessOrderAt = min => { let i=-1; SESS.forEach((x,j)=>{ if (min>=x.s) i=j; }); return i; };
+function pendingCalls(){
+  const now = istMin(), cur = sessOrderAt(now.min);
+  return open().filter(l => {
+    const due = l.stage==='New' || (l.nextFollowUp && l.nextFollowUp<=now.day);
+    if (!due) return false;
+    if (!l.lastContact) return true;
+    const lc = istMin(l.lastContact);
+    if (lc.day !== now.day) return true;
+    return sessOrderAt(lc.min) < cur;
+  }).sort((a,b)=> (a.stage==='New'?0:1)-(b.stage==='New'?0:1) || byScore(a,b));
+}
+const CALL_OUT = ['Interested','Call back later','Site visit fixed','Not interested now','No answer','Switched off / busy','Wrong number'];
+function doneToday(){
+  const day = istMin().day, out = [];
+  leads.forEach(l => (l.history||[]).forEach(h => { if (h.at && CALL_OUT.includes(h.outcome) && istMin(h.at).day===day) out.push({l,h,sess:sessOrderAt(istMin(h.at).min)}); }));
+  return out;
+}
+function sessionCard(pend){
+  const now = istMin(), done = doneToday();
+  const inIdx = SESS.findIndex(x => now.min>=x.s && now.min<x.e);
+  const nextIdx = SESS.findIndex(x => now.min < x.s);
+  const total = done.length + pend.length, pct = total ? Math.round(done.length/total*100) : 100;
+  const hm = m => { const h=Math.floor(m/60), mm=String(m%60).padStart(2,'0'); return `${(h+11)%12+1}:${mm} ${h<12?'AM':'PM'}`; };
+  let t, big, sub;
+  if (inIdx>-1){ const x=SESS[inIdx]; t=`🟢 ${x.name} session · till ${hm(x.e)}`; big = pend.length ? `${pend.length} calls to make now` : 'All calls done 🎉'; sub = pend.length ? `${Math.max(0, x.e-now.min)} min left in this session` : 'Use the time for Morning WhatsApp'; }
+  else if (nextIdx>-1){ const x=SESS[nextIdx]; t=`⏸ Next: ${x.name} session at ${hm(x.s)}`; big = pend.length ? `${pend.length} calls waiting` : 'No calls waiting'; sub = 'Calls not done now move to the next session automatically'; }
+  else { t='🌙 Sessions over for today'; big = pend.length ? `${pend.length} calls move to tomorrow 11 AM` : 'Day complete 🎉'; sub = `${done.length} calls done today · ${done.filter(d=>d.h.outcome==='Site visit fixed').length} site visits fixed`; }
+  const perSess = SESS.map((x,i)=>`<span class="${i===inIdx?'on':''}">${x.name}<br>${x.label}<br><b>${done.filter(d=>d.sess===i).length} done</b></span>`).join('');
+  return `<div class="sess"><div class="t">${t}</div><div class="big">${big}</div><div style="font-size:.82rem;opacity:.9">${sub}</div>
+    <div class="bar"><i style="width:${pct}%"></i></div><div style="font-size:.78rem">Today: ${done.length} done of ${total}</div>
+    <div class="slots">${perSess}</div>
+    ${pend.length?`<button class="btn" id="nextCall">📞 Call next: ${esc(pend[0].name||pend[0].phone)} (${score(pend[0]).s})</button>`:''}</div>`;
+}
+
+/* ---------- reminders (web push) ---------- */
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const pushOn = () => 'Notification' in window && Notification.permission==='granted' && localStorage.getItem('cd_push')==='1';
+async function enablePush(){
+  if (DEMO) return toast('Reminders work on the real page, not the demo');
+  if (isIOS && !standalone) {
+    $('leadSheet').innerHTML = `<h3>🔔 Turn on reminders (iPhone)</h3>
+      <p style="margin:10px 0;line-height:1.5">iPhone sends reminders only to apps on the home screen:</p>
+      <ol style="padding-left:20px;line-height:1.8"><li>Tap the <b>Share</b> button <b>⬆︎</b> in Safari</li><li>Tap <b>Add to Home Screen</b> → <b>Add</b></li><li>Open <b>Closing Desk</b> from the home screen</li><li>Tap <b>🔔 Turn on reminders</b> again and allow</li></ol>
+      <div class="row" style="margin-top:14px"><button class="btn" onclick="closeOv()">OK</button></div>`;
+    $('leadOv').classList.add('open'); return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return toast('This browser cannot show reminders');
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return toast('Please allow notifications');
+    const k = await api('/push/key');
+    const raw = Uint8Array.from(atob(k.key.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey: raw});
+    await api('/push/subscribe', {method:'POST', body: JSON.stringify({sub: sub.toJSON(), who: me})});
+    localStorage.setItem('cd_push','1');
+    const t = await api('/push/test', {method:'POST'});
+    toast(t.sent ? 'Reminders on — test sent 🔔' : 'Subscribed, but test did not go through'); render();
+  } catch(e){ if (e.message!=='pin') toast('Could not turn on: ' + e.message); }
+}
+if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
 /* ---------- API ---------- */
 async function api(path, opt={}){
   if (DEMO) return demoApi(path, opt);
@@ -264,27 +348,30 @@ function render(){
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===view || (view==='wa' && b.dataset.v==='today')));
   const v = $('view'); const t = today();
   if (view==='today'){
-    const fresh = open().filter(l=>l.stage==='New').sort(byScore);
-    const due = open().filter(l=>l.stage!=='New' && l.nextFollowUp && l.nextFollowUp<=t).sort(byScore);
+    const pend = pendingCalls();
+    const doneL = doneToday();
     const noDate = open().filter(l=>l.stage!=='New' && !l.nextFollowUp);
     const hot = open().filter(l=>score(l).temp==='Hot').length;
     const visitsWeek = open().filter(l=>l.visitDate && l.visitDate>=t && l.visitDate<=addDays(7)).length;
     v.innerHTML = `
-      <div class="stats">
-        <div class="stat"><div class="n" style="color:var(--hot)">${fresh.length+due.length}</div><div class="l">Calls today</div></div>
+      ${sessionCard(pend)}
+      ${pushOn() || DEMO ? '' : '<button class="btn" id="pushBtn" style="width:100%;padding:12px;margin-bottom:8px;background:#fff3d6;color:#7a4b00">🔔 Turn on reminders (session alerts on this phone)</button>'}
+      <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
+      <button class="btn wa" id="touchBtn" style="width:100%;padding:14px;margin-bottom:4px">💬 Morning WhatsApp — ${touchList().filter(l=>l.lastWhatsApp!==today()).length} to send</button>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><div class="n" style="color:var(--hot)">${pend.length}</div><div class="l">Calls pending</div></div>
         <div class="stat"><div class="n">${hot}</div><div class="l">Hot leads</div></div>
         <div class="stat"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></div>
         <div class="stat"><div class="n">${open().length}</div><div class="l">Open leads</div></div>
       </div>
-      <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
-      <button class="btn wa" id="touchBtn" style="width:100%;padding:14px;margin-bottom:4px">💬 Morning WhatsApp — ${touchList().filter(l=>l.lastWhatsApp!==today()).length} to send</button>
-      <h2>🆕 New inquiries — call within 1 hour (${fresh.length})</h2>
-      ${fresh.map(l=>card(l)).join('') || '<div class="empty">No new inquiries waiting 👍</div>'}
-      <h2>📞 Follow-ups due — highest score first (${due.length})</h2>
-      ${due.map(l=>card(l)).join('') || '<div class="empty">All follow-ups done for today 🎉</div>'}
+      <h2>📞 Call list — in this order (${pend.length})</h2>
+      ${pend.map(l=>card(l)).join('') || '<div class="empty">No calls pending right now 👍</div>'}
+      ${doneL.length?`<h2>✅ Done today (${doneL.length})</h2>${doneL.slice().reverse().map(d=>`<div class="card" data-id="${esc(d.l.id)}" style="opacity:.75"><div class="main"><div class="nm">${esc(d.l.name||d.l.phone)}</div><div class="why">${esc(d.h.outcome)} · ${esc(SESS[d.sess]?SESS[d.sess].name:'Outside sessions')} · ${fmtT(d.h.at)}</div></div></div>`).join('')}`:''}
       ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
     $('quickBtn').onclick = quickAdd;
     $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
+    if ($('pushBtn')) $('pushBtn').onclick = enablePush;
+    if ($('nextCall')) $('nextCall').onclick = () => openLead(pend[0].id);
   }
   if (view==='wa'){ renderTouches(v); }
   if (view==='visits'){
@@ -318,6 +405,9 @@ function render(){
       <h2>Meta lead forms</h2>
       <div class="card" style="display:block"><p class="muted">New Meta form leads come in on their own every 30 minutes.</p>
       <div class="row" style="margin-top:8px"><button class="btn" id="metaBtn">Check Meta now</button></div></div>
+      <h2>Reminders</h2>
+      <div class="card" style="display:block"><p class="muted">Session alerts at 11:00, 2:30 and 7:15, a nudge every 30 min while calls are pending, the WhatsApp list at 7 AM and an evening summary.</p>
+      <div class="row" style="margin-top:8px"><button class="btn p" id="pushBtn2">${pushOn()?'🔔 Reminders on — send a test':'🔔 Turn on reminders'}</button></div></div>
       <h2>Account</h2>
       <div class="row"><button class="btn" id="outBtn">Change name / PIN</button><button class="btn" id="refBtn">⟳ Refresh</button></div>`;
     $('repBtn').onclick = () => copy(report(false));
@@ -325,6 +415,7 @@ function render(){
     $('impBtn').onclick = doImport;
     $('metaBtn').onclick = async () => { const d = await api('/meta/pull',{method:'POST'}); toast(d.ok?`${d.added} new Meta leads`:(d.error||'Failed')); load(); };
     $('outBtn').onclick = () => showSetup('');
+    $('pushBtn2').onclick = () => pushOn() ? api('/push/test',{method:'POST'}).then(d=>toast(d.sent?'Test sent 🔔':'Not delivered — turn on again')) : enablePush();
     if (!DEMO) api('/settings').then(d=>{ if (d.ok && $('reels')) $('reels').value = d.reels||''; }).catch(()=>{});
     $('reelBtn').onclick = async () => { if (DEMO) return toast('Saved (demo only)'); const d = await api('/settings',{method:'POST',body:JSON.stringify({reels:$('reels').value})}); toast(d.ok?'Saved':'Failed'); };
     $('refBtn').onclick = load;
@@ -628,6 +719,7 @@ $('sGo').onclick = async () => {
   } catch(e){ if (e.message==='limit') $('sErr').textContent='Server is resting till 5:30 AM (Cloudflare daily limit). Try after that.'; else if (e.message!=='pin') $('sErr').textContent='Cannot reach the server. Check internet.'; }
 };
 render();
+if (location.hash==='#wa') view='wa';
 if (DEMO) load(); else if (!pin || !me) showSetup(''); else load();
 setInterval(()=>{ if (document.visibilityState==='visible' && !$('leadOv').classList.contains('open')) load(); }, 120000);
 </script>
