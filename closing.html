@@ -13,6 +13,9 @@
 :root{--bg:#f3f1ec;--card:#fff;--ink:#1d2420;--muted:#6c746f;--line:#e4e1da;--brand:#1f5c3a;--brand2:#2f7d52;
 --hot:#c8412b;--warm:#d98a1c;--cold:#6d8aa8;--ok:#2f7d52;--r:14px}
 *{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow-x:hidden;max-width:100%}
+.sheet{overflow-x:hidden}
+.sheet *{max-width:100%}
 body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);font-size:15px;padding-bottom:84px}
 header{background:var(--brand);color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
 header h1{font-size:1.05rem;font-weight:700}
@@ -56,7 +59,7 @@ textarea{min-height:70px}
 .next{background:#eef6f0;border:1px solid #cfe5d6;border-radius:12px;padding:12px;margin-top:14px;font-size:.88rem}
 .muted{color:var(--muted);font-size:.8rem}
 .empty{color:var(--muted);text-align:center;padding:24px 8px;font-size:.88rem}
-.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#1d2420;color:#fff;padding:10px 16px;border-radius:10px;font-size:.85rem;display:none;z-index:30}
+.toast{position:fixed;left:16px;right:16px;margin:0 auto;max-width:420px;text-align:center;bottom:92px;background:#1d2420;color:#fff;padding:10px 16px;border-radius:10px;font-size:.85rem;display:none;z-index:30}
 .mic{width:100%;padding:14px;font-size:1rem;margin:10px 0 4px;background:#7a2fb8;color:#fff}
 .mic.rec{background:var(--hot);animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.75}}
@@ -529,7 +532,8 @@ function logCall(l){
     if (rec && rec.state === 'recording') { rec.stop(); return; }
     if (DEMO) { b.textContent='⏳ Understanding…'; setTimeout(()=>{ b.textContent='🎤 Speak again'; applyAI({transcript:'(Demo sample) Divya madam, apartment keys ready in Vadavalli, 3 BHK. Full home interior needed. Budget 8 to 12 lakh. Husband will come. Site visit on Sunday at 11 AM.', fields:{outcome:'Site visit fixed',propertyType:'Apartment',bhk:'3 BHK',handover:'Keys ready',scope:'Full home',budget:'8–12 L',decision:'With spouse',areaName:'Vadavalli',area:'Within 12 km',visitDate:addDays((7-istNow().getUTCDay())%7||7),visitTime:'11:00',mood:'Hot',objections:[],salutation:'Madam',constructionStage:'Ready / keys',whatsapp:'Hi Madam Divya,\n\nThank you for your interior enquiry for your 3 BHK apartment in Vadavalli. As discussed, our designer will visit your home this Sunday at 11 AM along with you and your husband. We will bring material samples for the full-home interior.\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877',summary:'Site visit agreed for Sunday 11 AM. 3 BHK in Vadavalli, keys ready, full home, budget 8–12 L, husband will join.'}}); }, 1200); return; }
     if (!navigator.mediaDevices || !window.MediaRecorder) return toast('This phone browser cannot record. Please type the details.');
-    let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } catch(e){ return toast('Allow the microphone to use voice notes'); }
+    if (location.protocol!=='https:') return toast('Open the https link to use voice notes');
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } catch(e){ return micHelp(); }
     const mime = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
     rec = new MediaRecorder(stream, mime ? {mimeType: mime} : undefined); chunks = [];
     rec.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -572,6 +576,13 @@ function logCall(l){
     const answered = !['No answer','Switched off / busy','Wrong number'].includes(st.outcome);
     if (answered) waScreen(saved, st.whatsapp || waTemplate(saved), 'Thank-you message'); else openLead(saved.id);
   };
+}
+
+function micHelp(){
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
+  $('aiBox').innerHTML = `<div class="ai"><b>🎤 Microphone is blocked</b><br>${ios
+    ? 'iPhone: open <b>Settings → Apps → Safari → Microphone</b> and choose <b>Ask</b> or <b>Allow</b>. Then close this app fully (swipe it away), open it again, tap 🎤 and press <b>Allow</b>.'
+    : 'Tap the 🔒 icon in the address bar → Permissions → Microphone → Allow, then reload.'}<br><span class="muted">Until then, tap the answers below and type a short note.</span></div>`;
 }
 
 /* ---------- WhatsApp messages ---------- */
