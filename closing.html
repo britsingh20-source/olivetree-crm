@@ -56,6 +56,8 @@ textarea{min-height:70px}
 .hist{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:8px 0;font-size:.82rem}
 .hist b{font-size:.78rem}
 .hist .t{color:var(--muted);font-size:.72rem}
+.qf{background:#fff8ec;border:1px solid #f0dcb4;border-radius:12px;padding:12px;margin-top:12px;font-size:.88rem}
+.qfnow{margin-top:8px}.qfs{display:grid;grid-template-columns:22px 52px 1fr;gap:4px;padding:3px 0;font-size:.82rem;color:#666}.qfs.ok{color:var(--ok)}.qfs.cur{color:#000;font-weight:600}
 .next{background:#eef6f0;border:1px solid #cfe5d6;border-radius:12px;padding:12px;margin-top:14px;font-size:.88rem}
 .muted{color:var(--muted);font-size:.8rem}
 .empty{color:var(--muted);text-align:center;padding:24px 8px;font-size:.88rem}
@@ -377,6 +379,7 @@ function render(){
         <button class="stat" data-f="visits"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></button>
         <button class="stat" data-f="open"><div class="n">${open().length}</div><div class="l">Open leads</div></button>
       </div>
+      ${(qd => qd.length ? `<h2>📄 After-quote follow-ups due (${qd.length})</h2>${qd.map(l => { const s = qfState(l).step; return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div><div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div><div class="act">${s.icon} Day ${s.d}: ${esc(s.t)}</div></div></div>`; }).join('')}` : '')(qfDueToday())}
       <h2>📞 Call list — in this order (${pend.length})</h2>
       ${pend.map(l=>card(l)).join('') || '<div class="empty">No calls pending right now 👍</div>'}
       ${doneL.length?`<h2>✅ Done today (${doneL.length})</h2>${doneL.slice().reverse().map(d=>`<div class="card" data-id="${esc(d.l.id)}" style="opacity:.75"><div class="main"><div class="nm">${esc(d.l.name||d.l.phone)}</div><div class="why">${esc(d.h.outcome)} · ${esc(SESS[d.sess]?SESS[d.sess].name:'Outside sessions')} · ${fmtT(d.h.at)}</div></div></div>`).join('')}`:''}
@@ -452,6 +455,101 @@ function render(){
 $('view').addEventListener('click', e => { const c = e.target.closest('.card[data-id]'); if (c) openLead(c.dataset.id); });
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ view=b.dataset.v; render(); scrollTo(0,0);} });
 
+/* ---------- after-quote follow-up plan (day 0 → 21, then monthly) ---------- */
+const QF_STAGES = ['Quote Sent','Negotiation'];
+const hiOf = l => `Hi ${l.name ? l.name.split(' ')[0] : ''}${l.salutation ? ' ' + l.salutation : ''}`.replace(/\s+/g,' ').trim();
+const SIGN = `\n\nThanks & regards,\nBright Singh\nOlivetree Interiors\n📞 81110 24877`;
+const nextDow = (dow) => { for (let i=1;i<=8;i++){ const d=addDays(i); if (new Date(d+'T00:00:00Z').getUTCDay()===dow) return d; } };
+const QF = [
+  {d:0,  k:'voice', icon:'🎤', t:'Voice note explaining the quote', kind:'voice',
+   tip:'Record a 30-second voice note in their WhatsApp chat. Say the 2 options in one line each, then ask which one suits them.',
+   script: l => `${hiOf(l)}, I have sent your quotation. Option 1 is full plywood${l.quote?` — ₹${Number(l.quote).toLocaleString('en-IN')}`:''}. Option 2 uses pre-laminated MDF for some areas and costs less. Both include wall-moisture protection. Which option suits you better, ${l.salutation||'sir'}?`},
+  {d:2,  k:'call1', icon:'📞', t:'Call — did they check the quote?', kind:'call',
+   tip:'Call in a calling session. If they pick up, log the call. If not, send the short message.',
+   msg: l => `${hiOf(l)},\n\nDid you get time to check the quotation? If you have any doubt in the kitchen part or the materials, I'm happy to explain.${SIGN}`},
+  {d:5,  k:'video', icon:'🎥', t:'Send a site video of THEIR material', kind:'wa',
+   tip:'After the message opens in WhatsApp, attach a short video from a current site using the same material as their quote (plywood or pre-lam MDF).',
+   msg: l => `${hiOf(l)},\n\nSharing a short video from our ongoing site with the same material as your quotation, so you can see the actual finish 👇${SIGN}`},
+  {d:7,  k:'visit', icon:'🏠', t:'Invite to site + factory — 2 fixed slots', kind:'wa',
+   tip:'Fixed slots get more yes than "come anytime". Change the times if needed.',
+   msg: l => `${hiOf(l)},\n\nYou can see our work live at our ongoing site and factory in Coimbatore. Shall we fix Saturday (${fmtD(nextDow(6))}) 11 AM or Sunday (${fmtD(nextDow(0))}) 4 PM? I will take you around personally.${SIGN}`},
+  {d:10, k:'choice', icon:'🔢', t:'Easy 1 / 2 / 3 reply question', kind:'wa',
+   tip:'Busy customers answer a number when they ignore everything else.',
+   msg: l => `${hiOf(l)},\n\nJust reply with 1, 2 or 3 so I know how to help you:\n\n1️⃣ Ready to go ahead\n2️⃣ Need a revised budget / changes\n3️⃣ Planning later${SIGN}`},
+  {d:14, k:'mdcall', icon:'👔', t:'Bright calls personally — offer to fit their budget', kind:'call',
+   tip:'An MD call gets picked up more. Offer to adjust materials to their comfortable budget. If no answer, send the message.',
+   msg: l => `${hiOf(l)},\n\nThis is Bright Singh, MD of Olivetree Interiors. If the budget is a concern, just tell me your comfortable range — I can adjust the materials and bring the quote to fit.${SIGN}`},
+  {d:21, k:'close', icon:'📁', t:'"Closing the file" message', kind:'wa',
+   tip:'Polite, no pressure. This message often gets the most replies.',
+   msg: l => `${hiOf(l)},\n\nI haven't heard back, so I'll take it that the interior work is postponed for now. I won't disturb you further. Whenever you are ready, just message me here — we'll be happy to help 🙏${SIGN}`}
+];
+function qfStart(l){
+  if (l.qf && l.qf.start) return l.qf.start;
+  const qs = (l.history||[]).filter(h=>/quote sent/i.test(h.outcome||'')).map(h=>istMin(h.at).day).sort().pop();
+  // an old quote with no plan yet restarts the plan from today (never jump straight to the closing message)
+  return qs && daysBetween(qs, today()) <= 3 ? qs : today();
+}
+const qfActive = l => QF_STAGES.includes(l.stage) && !(l.qf && (l.qf.paused || l.qf.nurture));
+function qfState(l){
+  const start = qfStart(l), done = (l.qf && l.qf.done) || {};
+  const i = QF.findIndex(s => !done[s.k]);
+  const step = i > -1 ? QF[i] : null;
+  return {start, done, i, step, due: step ? addDays(step.d, start) : null, day: daysBetween(start, today())};
+}
+const qfDueToday = () => open().filter(l => qfActive(l) && (s => s.step && s.due <= today())(qfState(l)));
+async function qfMark(id, k, note){
+  const cur = leads.find(x=>x.id===id); if (!cur) return;
+  const st = qfState(cur), done = {...st.done, [k]: today()};
+  const upd = {...cur, qf: {...(cur.qf||{}), start: st.start, done}};
+  const ni = QF.findIndex(s => !done[s.k]);
+  if (ni > -1){
+    const n = QF[ni];
+    upd.nextFollowUp = [addDays(n.d, st.start), addDays(1)].sort().pop();   // never two touches on the same day
+    upd.nextAction = `After-quote day ${n.d}: ${n.t}`;
+  } else {
+    upd.qf.nurture = today(); upd.nextFollowUp = addDays(30);
+    upd.nextAction = 'Monthly: send one customer testimonial video · check-in call at 60 days';
+  }
+  const step = QF.find(s=>s.k===k);
+  upd.history = [...(cur.history||[]), {at:new Date().toISOString(), by:me, outcome:'After-quote step', summary:`Day ${step.d} — ${step.t}${note?' · '+note:''}`}];
+  await save(upd);
+}
+function qfPanel(l){
+  if (!QF_STAGES.includes(l.stage)) return '';
+  if (l.qf && l.qf.paused) return `<div class="qf"><b>📄 After-quote plan paused</b> — customer replied on ${fmtD(l.qf.paused)}.<div class="row" style="margin-top:8px"><button class="btn sm" id="qfResume">Resume plan</button><button class="btn sm" id="qfRestart">Revised quote sent — restart</button></div></div>`;
+  if (l.qf && l.qf.nurture) return `<div class="qf"><b>📄 After-quote plan finished</b> — monthly testimonial + 60-day check call.<div class="row" style="margin-top:8px"><button class="btn sm" id="qfRestart">Revised quote sent — restart</button></div></div>`;
+  const st = qfState(l), s = st.step;
+  const rows = QF.map(x => `<div class="qfs ${st.done[x.k]?'ok':x===s?'cur':''}"><span>${st.done[x.k]?'✅':x===s?'👉':'⬜'}</span><span>Day ${x.d}</span><span>${x.icon} ${esc(x.t)}</span></div>`).join('');
+  let act = '';
+  if (s){
+    const when = st.due <= today() ? (st.due < today() ? `<span class="tag red">due ${fmtD(st.due)}</span>` : '<span class="tag amb">due today</span>') : `<span class="tag">${fmtD(st.due)}</span>`;
+    act = `<div class="qfnow"><b>${s.icon} Day ${s.d}: ${esc(s.t)}</b><div style="margin-top:4px">${when}</div><div class="muted" style="margin:4px 0">${esc(s.tip)}</div>
+      ${s.kind==='voice'?`<div class="ai" style="white-space:pre-wrap">${esc(s.script(l))}</div>
+        <div class="row" style="margin-top:8px"><a class="btn wa sm" href="https://wa.me/91${esc(l.phone)}" target="_blank">Open their chat</a><button class="btn p sm" data-qf="done">✅ Voice note sent</button></div>`:''}
+      ${s.kind==='call'?`<div class="row" style="margin-top:8px"><a class="btn call sm" href="tel:+91${esc(l.phone)}">📞 Call</a><button class="btn p sm" data-qf="answered">✅ Picked up — log call</button><button class="btn wa sm" data-qf="nowa">No answer → message</button></div>`:''}
+      ${s.kind==='wa'?`<div class="row" style="margin-top:8px"><button class="btn wa sm" data-qf="wa">💬 Write message</button><button class="btn sm" data-qf="done">Mark done</button></div>`:''}
+    </div>`;
+  }
+  return `<div class="qf"><div class="row" style="justify-content:space-between;align-items:center"><b>📄 After-quote plan · day ${Math.max(0,st.day)}</b><button class="btn sm" id="qfPause">Customer replied</button></div>${act}<details style="margin-top:6px"><summary class="muted" style="cursor:pointer">All 7 steps</summary>${rows}</details></div>`;
+}
+function wireQf(l){
+  const sh = $('leadSheet'), st = qfState(l), s = st.step;
+  if ($('qfPause')) $('qfPause').onclick = async () => { const cur = leads.find(x=>x.id===l.id);
+    await save({...cur, qf:{...(cur.qf||{}), start: st.start, done: st.done, paused: today()}, nextFollowUp: today(), nextAction: 'Customer replied — call now and move to site visit / closing'}); openLead(l.id); };
+  if ($('qfResume')) $('qfResume').onclick = async () => { const cur = leads.find(x=>x.id===l.id); const q = {...cur.qf}; delete q.paused;
+    const nx = QF.find(x=>!(q.done||{})[x.k]); await save({...cur, qf:q, nextFollowUp: nx ? [addDays(nx.d, q.start), addDays(1)].sort().pop() : addDays(30), nextAction: nx ? `After-quote day ${nx.d}: ${nx.t}` : cur.nextAction}); openLead(l.id); };
+  if ($('qfRestart')) $('qfRestart').onclick = async () => { const cur = leads.find(x=>x.id===l.id);
+    await save({...cur, qf:{start: today(), done:{}}, nextFollowUp: today(), nextAction: `After-quote day 0: ${QF[0].t}`,
+      history:[...(cur.history||[]), {at:new Date().toISOString(), by:me, outcome:'Quote sent', summary:'Revised quote — after-quote plan restarted'}]}); openLead(l.id); };
+  if (!s) return;
+  sh.querySelectorAll('[data-qf]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.qf;
+    if (a==='done'){ await qfMark(l.id, s.k); openLead(l.id); }
+    if (a==='answered'){ await qfMark(l.id, s.k, 'picked up'); logCall(leads.find(x=>x.id===l.id)); }
+    if (a==='wa' || a==='nowa') waScreen(l, s.msg(l), `Day ${s.d} — ${s.t}`, async sent => { if (sent) await qfMark(l.id, s.k, a==='nowa'?'no answer, message sent':''); openLead(l.id); });
+  });
+}
+
 /* ---------- lead sheet ---------- */
 function openLead(id){
   const l = leads.find(x=>x.id===id); if (!l) return;
@@ -468,6 +566,7 @@ function openLead(id){
       <div style="border-top:1px solid #e2d2f2;margin-top:6px;padding-top:6px;display:flex;justify-content:space-between"><b>Total</b><b>${sc.s} / 100 → ${sc.temp}${l.mood==='Hot'&&sc.s<65?' (Hot because of strong interest)':''}</b></div></div></details>
     ${l.firstMessage?`<div class="muted">First message: “${esc(l.firstMessage)}”</div>`:''}
     <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:''}</span></div>
+    ${qfPanel(l)}
     <div class="row" style="margin-top:12px">
       <a class="btn call" href="tel:+91${esc(l.phone)}">📞 Call</a>
       <button class="btn wa" id="waBtn">WhatsApp</button>
@@ -481,6 +580,7 @@ function openLead(id){
   $('logBtn').onclick = () => logCall(l);
   $('waBtn').onclick = () => waScreen(l, waTemplate(l), 'WhatsApp');
   $('editBtn').onclick = () => editLead(l);
+  wireQf(l);
   $('leadOv').classList.add('open');
 }
 function closeOv(){ $('leadOv').classList.remove('open'); }
@@ -646,7 +746,7 @@ function waScreen(l, msg, title, onSent){
 /* ---------- 7 AM morning list: 10–15 hot & warm customers ---------- */
 function touchList(){
   const cutoff = addDays(-3);
-  const ok = l => !CLOSED.includes(l.stage) && l.stage!=='New' && l.phone && (!l.lastWhatsApp || l.lastWhatsApp <= cutoff || l.lastWhatsApp === today());
+  const ok = l => !CLOSED.includes(l.stage) && l.stage!=='New' && !qfActive(l) && l.phone && (!l.lastWhatsApp || l.lastWhatsApp <= cutoff || l.lastWhatsApp === today());
   let pick = open().filter(l => ok(l) && score(l).temp !== 'Cold').sort(byScore).slice(0,15);
   if (pick.length < 10) pick = pick.concat(open().filter(l => ok(l) && score(l).temp === 'Cold' && !pick.includes(l) && (!l.lastWhatsApp || l.lastWhatsApp <= addDays(-7) || l.lastWhatsApp === today())).sort(byScore).slice(0, 10 - pick.length));
   return pick;
@@ -704,6 +804,8 @@ function editLead(l){
     const upd = {...l, name:$('eN').value.trim(), phone, source:$('eS').value, nextFollowUp:$('eF').value, stage:st.stage||'New',
       visitDate:$('eVd').value, visitTime:$('eVt').value, quote:$('eQ').value.trim(), nextAction:$('eA').value.trim(), notes:$('eNo').value.trim()};
     if (isNew) upd.history=[{at:new Date().toISOString(),by:me,outcome:'Added by hand',summary:upd.notes}];
+    if (upd.stage==='Quote Sent' && l.stage!=='Quote Sent'){ upd.qf = {start: today(), done:{}}; upd.nextFollowUp = today(); upd.nextAction = `After-quote day 0: ${QF[0].t}`;
+      upd.history = [...(upd.history||[]), {at:new Date().toISOString(), by:me, outcome:'Quote sent', summary:upd.quote?`Quote ₹${upd.quote}`:'Quote sent'}]; }
     const s = await save(upd); if (s) openLead(s.id);
   };
   $('leadOv').classList.add('open');
