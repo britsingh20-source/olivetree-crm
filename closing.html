@@ -345,7 +345,8 @@ function card(l, mode){
     `<span class="tag">${esc(l.stage)}</span>`,
     late?`<span class="tag red">${fmtD(l.nextFollowUp)}</span>`:due?`<span class="tag amb">Due today</span>`:'',
     l.visitDate?`<span class="tag grn">Visit ${fmtD(l.visitDate)}${l.visitTime?' '+esc(l.visitTime):''}</span>`:'',
-    l.attempts?`<span class="tag">${l.attempts} missed</span>`:''
+    l.attempts?`<span class="tag">${l.attempts} missed</span>`:'',
+    l.daily?`<span class="tag red">🔥 Daily</span>`:''
   ].join('');
   return `<div class="card" data-id="${esc(l.id)}">
     <div class="score ${sc.temp}">${sc.s}</div>
@@ -573,6 +574,7 @@ function openLead(id){
       <button class="btn p" id="logBtn">✍️ Log this call</button>
       <button class="btn" id="editBtn">Edit</button>
     </div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.88rem"><input type="checkbox" id="dailyChk" ${l.daily?'checked':''} style="width:auto"> 🔥 Hot line — WhatsApp this customer every morning</label>
     ${l.notes?`<h2>Notes</h2><div style="white-space:pre-wrap;font-size:.88rem">${esc(l.notes)}</div>`:''}
     <h2>History</h2>
     ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${h.mood?`<span class="tag ${h.mood==='Hot'?'red':h.mood==='Warm'?'amb':''}">${esc(h.mood)}</span>`:''}${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
@@ -581,6 +583,7 @@ function openLead(id){
   $('waBtn').onclick = () => waScreen(l, waTemplate(l), 'WhatsApp');
   $('editBtn').onclick = () => editLead(l);
   wireQf(l);
+  $('dailyChk').onchange = async e => { const cur = leads.find(x=>x.id===l.id); await save({...cur, daily: e.target.checked}); };
   $('leadOv').classList.add('open');
 }
 function closeOv(){ $('leadOv').classList.remove('open'); }
@@ -747,8 +750,9 @@ function waScreen(l, msg, title, onSent){
 function touchList(){
   const cutoff = addDays(-3);
   const ok = l => !CLOSED.includes(l.stage) && l.stage!=='New' && !qfActive(l) && l.phone && (!l.lastWhatsApp || l.lastWhatsApp <= cutoff || l.lastWhatsApp === today());
-  let pick = open().filter(l => ok(l) && score(l).temp !== 'Cold').sort(byScore).slice(0,15);
-  if (pick.length < 10) pick = pick.concat(open().filter(l => ok(l) && score(l).temp === 'Cold' && !pick.includes(l) && (!l.lastWhatsApp || l.lastWhatsApp <= addDays(-7) || l.lastWhatsApp === today())).sort(byScore).slice(0, 10 - pick.length));
+  const daily = open().filter(l => l.daily && l.phone && l.stage!=='New');
+  let pick = daily.concat(open().filter(l => !l.daily && ok(l) && score(l).temp !== 'Cold').sort(byScore).slice(0, Math.max(0, 15 - daily.length)));
+  if (pick.length < 10) pick = pick.concat(open().filter(l => !l.daily && ok(l) && score(l).temp === 'Cold' && !pick.includes(l) && (!l.lastWhatsApp || l.lastWhatsApp <= addDays(-7) || l.lastWhatsApp === today())).sort(byScore).slice(0, 10 - pick.length));
   return pick;
 }
 function touchBrief(l){
@@ -765,7 +769,7 @@ async function renderTouches(v){
   const sentToday = list.filter(l=>l.lastWhatsApp===today()).length;
   v.innerHTML = `<h2>💬 Morning WhatsApp — ${today()}</h2>
     <div class="card" style="display:block"><b>${sentToday} / ${list.length} sent</b>
-    <div class="muted">Hot & warm customers not messaged in the last 3 days. Tap each one, check the message, send.</div></div>
+    <div class="muted">🔥 Hot-line customers every day, then hot & warm customers not messaged in the last 3 days. Tap each one, check the message, send.</div></div>
     <div id="touchList">${list.map(l=>`<div class="card" data-t="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div>
       <div class="main"><div class="nm">${l.lastWhatsApp===today()?'✅ ':''}${esc(l.name||'No name')} <span class="muted">${esc(l.areaName||'')}</span></div>
       <div class="why muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((touchDrafts[l.id]||'Writing message…').replace(/\n/g,' '))}</div></div></div>`).join('') || '<div class="empty">No customers to message today</div>'}</div>`;
