@@ -748,7 +748,8 @@ function waScreen(l, msg, title, onSent){
 
 /* ---------- 7 AM morning list: 10–15 hot & warm customers ---------- */
 // Every morning: hot-line customers + everyone with a site visit fixed or just done (tight follow-up)
-const isDaily = l => l.daily || ['Site Visit Fixed','Site Visit Done'].includes(l.stage);
+// (a customer parked for later – next call more than a week away – drops to the normal 3-day rhythm)
+const isDaily = l => l.daily || (['Site Visit Fixed','Site Visit Done'].includes(l.stage) && !(l.nextFollowUp && l.nextFollowUp > addDays(7)));
 function touchList(){
   const cutoff = addDays(-3);
   const ok = l => !CLOSED.includes(l.stage) && l.stage!=='New' && !qfActive(l) && l.phone && (!l.lastWhatsApp || l.lastWhatsApp <= cutoff || l.lastWhatsApp === today());
