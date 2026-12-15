@@ -135,7 +135,7 @@ const Q = {
   budget: ['Below 3 L','3–5 L','5–8 L','8–12 L','12 L+','Not told'],
   decision: ['Decides alone','With spouse','Whole family','Someone else decides'],
   others: ['Only us','Talking to 1–2 others','Comparing many'],
-  area: ['Within 12 km','Outside 12 km'],
+  area: ['Coimbatore','Rest of Tamil Nadu','Outside Tamil Nadu'],
   constructionStage: ['Plot / not started','Structure','Brickwork','Plastering','Flooring / tiles','Painting','Ready / keys']
 };
 const OUTCOMES = ['Interested','Call back later','Site visit fixed','Not interested now','No answer','Switched off / busy','Wrong number'];
@@ -160,7 +160,7 @@ function score(l){
   if (l.decision === 'Decides alone' || l.decision === 'With spouse') add(5, `Decision maker on the call (${l.decision})`);
   if (l.others === 'Comparing many') { add(-4, 'Comparing many companies'); why.push('comparing many'); }
   if (l.others === 'Talking to 1–2 others') why.push('competitor in talks');
-  if (l.area === 'Outside 12 km') add(-8, 'Outside 12 km');
+  if (l.area === 'Outside Tamil Nadu') add(-8, 'Outside Tamil Nadu');
   if (l.attempts) add(-Math.min(l.attempts*4, 16), `${l.attempts} missed call${l.attempts>1?'s':''}`);
   const ageH = l.createdAt ? (Date.now() - new Date(l.createdAt))/36e5 : 999;
   if (l.stage === 'New' && ageH < 48) { add(10, 'Enquired in the last 48 hours'); why.unshift('fresh lead — call fast'); }
