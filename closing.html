@@ -785,10 +785,8 @@ function hookOf(r){
   return (r.cap||'').split('\n')[0].replace(/#\S+/g,'').replace(/\b\d{5}\s?\d{5}\b/g,'').trim();
 }
 function reelMsg(l, r){
-  const first = !(l.reelsSent||[]).length;
-  const intro = first ? 'Our client family shared their experience after handover 👇' : 'Our latest work video 👇';
-  const hook = hookOf(r);
-  return `${hiOf(l)},\n\n${intro}${hook?'\n'+hook:''}\n${r.link}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
+  // Link only, so WhatsApp shows the video preview; just the name after it.
+  return `${r.link}\n\nOlivetree Interiors`;
 }
 async function renderTouches(v){
   const hour = istNow().getUTCHours();
