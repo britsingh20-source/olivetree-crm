@@ -449,7 +449,7 @@ function render(){
     $('outBtn').onclick = () => showSetup('');
     $('pushBtn2').onclick = () => pushOn() ? api('/push/test',{method:'POST'}).then(d=>toast(d.sent?'Test sent 🔔':'Not delivered — turn on again')) : enablePush();
     if (!DEMO) api('/settings').then(d=>{ if (d.ok && $('reels')) $('reels').value = d.reels||''; }).catch(()=>{});
-    $('reelBtn').onclick = async () => { if (DEMO) return toast('Saved (demo only)'); const d = await api('/settings',{method:'POST',body:JSON.stringify({reels:$('reels').value})}); toast(d.ok?'Saved':'Failed'); };
+    $('reelBtn').onclick = async () => { if (DEMO) return toast('Saved (demo only)'); const d = await api('/settings',{method:'POST',body:JSON.stringify({reels:$('reels').value})}); REELS = null; toast(d.ok?'Saved':'Failed'); };
     $('refBtn').onclick = load;
   }
 }
@@ -762,28 +762,54 @@ function touchBrief(l){
     lastTalk:last?`${last.outcome}: ${last.summary||''}`.slice(0,160):'', objections:(l.objections||[]).join(', ')};
 }
 let touchDrafts = {};
+let REELS = null; // newest first, from the Instagram reel library
+async function loadReels(){
+  if (REELS) return REELS;
+  const demoReels = [{permalink:'https://www.instagram.com/reel/DgfdkkQsuF7/',caption:'Nalla plywood-a shop-laye eppadi kandupidikiradhu? 🔍 6 simple checks'},{permalink:'https://www.instagram.com/reel/DgZJU8Zy_Mo/',caption:'Client testimonial: "Naanga expect pannadha vida output romba nalla vandhirukku" ❤️'}];
+  try { const d = DEMO ? {reels:demoReels} : await api('/reels'); REELS = (d.reels||[]).map(r=>({link:r.permalink, cap:r.caption||'', ts:r.ts||''})); } catch(e) { REELS = []; }
+  let manual = ''; try { if (!DEMO) manual = (await api('/settings')).reels || ''; } catch(e) {}
+  const extra = String(manual).split(/\s+/).filter(u=>/instagram\.com\/reel\//.test(u));
+  extra.forEach(u => { if (!REELS.some(r=>r.link===u)) REELS.unshift({link:u, cap:'', ts:''}); });
+  return REELS;
+}
+const isTestimonial = r => /testimonial|handover|happy client|client family|signed/i.test(r.cap);
+// First message = newest client testimonial; after that = newest reel this customer has not been sent. Never repeats.
+function nextReel(l){
+  const sent = new Set(l.reelsSent||[]);
+  const fresh = (REELS||[]).filter(r => !sent.has(r.link));
+  if (!fresh.length) return null;
+  if (!sent.size) return fresh.find(isTestimonial) || fresh[0];
+  return fresh[0];
+}
+function hookOf(r){
+  return (r.cap||'').split('\n')[0].replace(/#\S+/g,'').replace(/\b\d{5}\s?\d{5}\b/g,'').trim();
+}
+function reelMsg(l, r){
+  const first = !(l.reelsSent||[]).length;
+  const intro = first ? 'Our client family shared their experience after handover 👇' : 'Our latest work video 👇';
+  const hook = hookOf(r);
+  return `${hiOf(l)},\n\n${intro}${hook?'\n'+hook:''}\n${r.link}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
+}
 async function renderTouches(v){
   const hour = istNow().getUTCHours();
   if (hour < 7 && !DEMO) { v.innerHTML = `<h2>💬 Morning WhatsApp</h2><div class="empty">Today's list will be ready at 7:00 AM.</div>`; return; }
-  const list = touchList();
+  await loadReels();
+  const list = touchList().filter(l => l.lastWhatsApp===today() || nextReel(l));
+  list.forEach(l => { const r = nextReel(l); if (r && l.lastWhatsApp!==today()) touchDrafts[l.id] = {r, msg: reelMsg(l, r)}; });
   const sentToday = list.filter(l=>l.lastWhatsApp===today()).length;
   v.innerHTML = `<h2>💬 Morning WhatsApp — ${today()}</h2>
     <div class="card" style="display:block"><b>${sentToday} / ${list.length} sent</b>
-    <div class="muted">🔥 Hot-line customers every day, then hot & warm customers not messaged in the last 3 days. Tap each one, check the message, send.</div></div>
-    <div id="touchList">${list.map(l=>`<div class="card" data-t="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div>
+    <div class="muted">Each customer gets one Instagram reel they have not seen yet: the first one is a client testimonial, then always the newest reel. No reel is ever sent twice to the same person. ${REELS.length} reels in the library.</div></div>
+    <div id="touchList">${list.map(l=>{ const t = touchDrafts[l.id]; const n = (l.reelsSent||[]).length;
+      return `<div class="card" data-t="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div>
       <div class="main"><div class="nm">${l.lastWhatsApp===today()?'✅ ':''}${esc(l.name||'No name')} <span class="muted">${esc(l.areaName||'')}</span></div>
-      <div class="why muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((touchDrafts[l.id]||'Writing message…').replace(/\n/g,' '))}</div></div></div>`).join('') || '<div class="empty">No customers to message today</div>'}</div>`;
-  $('touchList').onclick = e => { const c = e.target.closest('[data-t]'); if (!c) return; const l = leads.find(x=>x.id===c.dataset.t);
-    waScreen(l, touchDrafts[l.id] || waTemplate(l), 'Morning message', () => { closeOv(); render(); }); };
-  const need = list.filter(l => !touchDrafts[l.id]);
-  if (!need.length) return;
-  try {
-    const d = DEMO ? {ok:true, drafts: need.map(l=>({id:l.id, message: waTemplate(l).replace('Thank you for your interior enquiry','Hope you are doing well! Following up on your interior enquiry')}))}
-                   : await api('/drafts', {method:'POST', body: JSON.stringify({leads: list.map(touchBrief)})});
-    (d.drafts||[]).forEach(x => touchDrafts[x.id] = x.message);
-  } catch(e) {}
-  list.forEach(l => { if (!touchDrafts[l.id]) touchDrafts[l.id] = waTemplate(l); });
-  if (view === 'wa') renderTouches(v);
+      <div class="why muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.lastWhatsApp===today()?'Sent today':t?`🎬 Reel ${n+1}: ${esc(hookOf(t.r)||t.r.link)}`:''}</div></div></div>`; }).join('') || `<div class="empty">${REELS.length?'No customers to message today':'No reels in the library yet'}</div>`}</div>`;
+  $('touchList').onclick = e => { const c = e.target.closest('[data-t]'); if (!c) return; const l = leads.find(x=>x.id===c.dataset.t); const t = touchDrafts[l.id];
+    if (!t) return toast('Already sent today');
+    waScreen(l, t.msg, 'Morning reel', async ok => {
+      if (ok) { const cur = leads.find(x=>x.id===l.id); if (!(cur.reelsSent||[]).includes(t.r.link)) await save({...cur, reelsSent:[...(cur.reelsSent||[]), t.r.link]}); delete touchDrafts[l.id]; }
+      closeOv(); render(); });
+  };
 }
 
 function editLead(l){
