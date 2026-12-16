@@ -380,6 +380,7 @@ function render(){
         <button class="stat" data-f="visits"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></button>
         <button class="stat" data-f="open"><div class="n">${open().length}</div><div class="l">Open leads</div></button>
       </div>
+      ${owedSection()}
       ${(qd => qd.length ? `<h2>📄 After-quote follow-ups due (${qd.length})</h2>${qd.map(l => { const s = qfState(l).step; return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div><div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div><div class="act">${s.icon} Day ${s.d}: ${esc(s.t)}</div></div></div>`; }).join('')}` : '')(qfDueToday())}
       <h2>📞 Call list — in this order (${pend.length})</h2>
       ${pend.map(l=>card(l)).join('') || '<div class="empty">No calls pending right now 👍</div>'}
@@ -552,6 +553,94 @@ function wireQf(l){
 }
 
 /* ---------- lead sheet ---------- */
+/* ---------- 📦 Work we owe customers: visit → quote → 3D, with deadlines ---------- */
+const QUOTE_DAYS = 2, D3_DAYS = 4;
+const QUOTED = ['Quote Sent','Negotiation','Won'];
+function visitDay(l){
+  if (l.dv && l.dv.visitDone) return l.dv.visitDone;
+  const h = (l.history||[]).filter(h=>/site visit done/i.test(h.outcome||'')).map(h=>istMin(h.at).day).sort().pop();
+  return h || l.visitDate || today();
+}
+function owed(l){
+  const dv = l.dv || {}, out = [], t = today();
+  if (CLOSED.includes(l.stage)) return out;
+  if (l.stage==='Site Visit Fixed' && l.visitDate && l.visitDate < t)
+    out.push({k:'visit', icon:'🏠', t:'Visit date passed — mark done or reschedule', due:l.visitDate});
+  const parked = l.nextFollowUp && l.nextFollowUp > addDays(7);
+  const visited = l.stage==='Site Visit Done' || dv.visitDone;
+  if (visited && !parked) {
+    const vd = visitDay(l);
+    if (!dv.quoteSent && !QUOTED.includes(l.stage))
+      out.push({k:'quote', icon:'📄', t: dv.quoteReady ? 'Quote is READY — send it now' : 'Prepare & send quote', due:addDays(QUOTE_DAYS, vd), ready:!!dv.quoteReady});
+    if (!dv.d3Sent && !dv.d3Skip)
+      out.push({k:'d3', icon:'🧊', t: dv.d3Ready ? '3D is READY — send it now' : 'Prepare & send 3D design', due:addDays(D3_DAYS, vd), ready:!!dv.d3Ready});
+  }
+  return out;
+}
+function owedAll(){
+  const rows = [];
+  open().forEach(l => owed(l).forEach(o => rows.push({l, o})));
+  const rank = r => r.o.ready ? 0 : r.o.due < today() ? 1 : r.o.due === today() ? 2 : 3;
+  return rows.sort((a,b) => rank(a)-rank(b) || a.o.due.localeCompare(b.o.due));
+}
+function owedTag(o){
+  const t = today();
+  if (o.ready) return '<span class="tag red">Ready, not sent</span>';
+  if (o.due < t) return `<span class="tag red">${daysBetween(o.due, t)} day${daysBetween(o.due, t)>1?'s':''} late</span>`;
+  if (o.due === t) return '<span class="tag amb">Due today</span>';
+  return `<span class="tag">Due ${fmtD(o.due)}</span>`;
+}
+function owedSection(){
+  const rows = owedAll(); if (!rows.length) return '';
+  const urgent = rows.filter(r => r.o.ready || r.o.due <= today()).length;
+  return `<h2>📦 Work owed to customers (${rows.length}${urgent?` · <span style="color:var(--hot)">${urgent} urgent</span>`:''})</h2>
+    ${rows.map(({l,o}) => `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div>
+      <div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div>
+      <div class="act">${o.icon} ${esc(o.t)} ${owedTag(o)}</div></div></div>`).join('')}`;
+}
+function owedPanel(l){
+  const dv = l.dv || {}, list = owed(l);
+  const visited = l.stage==='Site Visit Done' || dv.visitDone || QUOTED.includes(l.stage);
+  if (!list.length && !visited && l.stage!=='Site Visit Fixed') return '';
+  const line = (label, state) => `<div style="display:flex;justify-content:space-between;gap:8px;margin:4px 0"><span>${label}</span><span>${state}</span></div>`;
+  const qState = dv.quoteSent || QUOTED.includes(l.stage) ? `✅ Sent ${dv.quoteSent?fmtD(dv.quoteSent):''}` : dv.quoteReady ? '🟠 Ready — not sent' : visited ? '⬜ Not ready' : '—';
+  const dState = dv.d3Skip ? 'Not needed' : dv.d3Sent ? `✅ Sent ${fmtD(dv.d3Sent)}` : dv.d3Ready ? '🟠 Ready — not sent' : visited ? '⬜ Not ready' : '—';
+  const vState = visited ? `✅ Done ${fmtD(visitDay(l))}` : l.visitDate ? `📅 ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}` : '—';
+  const qOpen = visited && !dv.quoteSent && !QUOTED.includes(l.stage), dOpen = visited && !dv.d3Sent && !dv.d3Skip;
+  return `<div class="ai" style="margin-top:10px"><b>📦 What we owe this customer</b>
+    ${line('🏠 Site visit', vState)}${line('📄 Quote', qState)}${line('🧊 3D design', dState)}
+    ${list.map(o=>`<div style="margin-top:4px">${o.icon} ${esc(o.t)} ${owedTag(o)}</div>`).join('')}
+    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+      ${l.stage==='Site Visit Fixed' ? '<button class="btn sm p" data-dv="visitDone">✅ Visit done</button><button class="btn sm" data-dv="resched">📅 Reschedule</button>' : ''}
+      ${qOpen && !dv.quoteReady ? '<button class="btn sm" data-dv="quoteReady">📄 Quote ready</button>' : ''}
+      ${qOpen ? '<button class="btn sm wa" data-dv="quoteSend">📤 Send quote</button>' : ''}
+      ${dOpen && !dv.d3Ready ? '<button class="btn sm" data-dv="d3Ready">🧊 3D ready</button>' : ''}
+      ${dOpen ? '<button class="btn sm wa" data-dv="d3Send">📤 Send 3D</button><button class="btn sm" data-dv="d3Skip">3D not needed</button>' : ''}
+    </div></div>`;
+}
+function wireOwed(l){
+  $('leadSheet').querySelectorAll('[data-dv]').forEach(b => b.onclick = async () => {
+    const cur = leads.find(x=>x.id===l.id) || l, dv = {...(cur.dv||{})}, a = b.dataset.dv, t = today(), now = new Date().toISOString();
+    const hist = (o, sm) => [...(cur.history||[]), {at:now, by:me, outcome:o, summary:sm}];
+    if (a==='resched') return editLead(cur);
+    if (a==='visitDone') { dv.visitDone = t; await save({...cur, dv, stage:'Site Visit Done', lastContact:now, nextFollowUp:addDays(QUOTE_DAYS), nextAction:`📄 Send quote by ${fmtD(addDays(QUOTE_DAYS))} · 🧊 3D by ${fmtD(addDays(D3_DAYS))}`, history:hist('Site visit done','Visit done — measurements taken.')}); return openLead(l.id); }
+    if (a==='quoteReady' || a==='d3Ready') { dv[a] = t; await save({...cur, dv, nextFollowUp:t, nextAction: a==='quoteReady' ? '📤 Quote is ready — send it today' : '📤 3D is ready — send it today'}); return openLead(l.id); }
+    if (a==='d3Skip') { dv.d3Skip = t; await save({...cur, dv}); return openLead(l.id); }
+    const isQ = a==='quoteSend';
+    const msg = isQ
+      ? `${hiOf(cur)},\n\nAs promised, here is the quotation for your ${cur.scope||'interior work'}${cur.areaName?' at '+cur.areaName:''}. 👇\n\nPlease go through it and tell me if you need any changes. Happy to explain each item on a call.\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`
+      : `${hiOf(cur)},\n\nHere is the 3D design for your ${cur.scope||'interior'}${cur.areaName?' at '+cur.areaName:''}. 👇\n\nTell me what you like and what to change — we will update it for you.\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
+    waScreen(cur, msg, isQ ? 'Send quote (attach the PDF in WhatsApp)' : 'Send 3D (attach the images in WhatsApp)', async ok => {
+      if (ok) {
+        const c2 = leads.find(x=>x.id===l.id), d2 = {...(c2.dv||{})};
+        if (isQ) { d2.quoteSent = t; await save({...c2, dv:d2, stage: QUOTED.includes(c2.stage) ? c2.stage : 'Quote Sent', qf:{...(c2.qf||{}), start:t}, nextFollowUp:addDays(1), nextAction:'After-quote day 1: check they opened it', history:[...(c2.history||[]), {at:new Date().toISOString(), by:me, outcome:'Quote sent', summary:'Quotation sent on WhatsApp.'}]}); }
+        else { d2.d3Sent = t; await save({...c2, dv:d2, history:[...(c2.history||[]), {at:new Date().toISOString(), by:me, outcome:'3D sent', summary:'3D design sent on WhatsApp.'}]}); }
+      }
+      openLead(l.id);
+    });
+  });
+}
+
 function openLead(id){
   const l = leads.find(x=>x.id===id); if (!l) return;
   const sc = score(l);
@@ -567,6 +656,7 @@ function openLead(id){
       <div style="border-top:1px solid #e2d2f2;margin-top:6px;padding-top:6px;display:flex;justify-content:space-between"><b>Total</b><b>${sc.s} / 100 → ${sc.temp}${l.mood==='Hot'&&sc.s<65?' (Hot because of strong interest)':''}</b></div></div></details>
     ${l.firstMessage?`<div class="muted">First message: “${esc(l.firstMessage)}”</div>`:''}
     <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:''}</span></div>
+    ${owedPanel(l)}
     ${qfPanel(l)}
     <div class="row" style="margin-top:12px">
       <a class="btn call" href="tel:+91${esc(l.phone)}">📞 Call</a>
@@ -583,6 +673,7 @@ function openLead(id){
   $('waBtn').onclick = () => waScreen(l, waTemplate(l), 'WhatsApp');
   $('editBtn').onclick = () => editLead(l);
   wireQf(l);
+  wireOwed(l);
   $('dailyChk').onchange = async e => { const cur = leads.find(x=>x.id===l.id); await save({...cur, daily: e.target.checked}); };
   $('leadOv').classList.add('open');
 }
