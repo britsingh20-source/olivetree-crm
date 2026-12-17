@@ -318,19 +318,54 @@ async function api(path, opt={}){
   if (DEMO) return demoApi(path, opt);
   const r = await fetch(API+path, {...opt, headers:{'X-Pin':pin,'Content-Type':'application/json'}, cache:'no-store'});
   const d = await r.json().catch(()=>({ok:false}));
-  if (!d.ok && d.error==='db_limit') { $('sub').textContent='⚠️ Cloudflare daily limit reached — works again after 5:30 AM. Showing saved copy.'; toast('Server busy till 5:30 AM — not saved'); throw new Error('limit'); }
+  if (!d.ok && d.error==='db_limit') { $('sub').textContent='⚠️ Cloudflare daily limit reached — works again after 5:30 AM. Showing saved copy.'; throw new Error('limit'); }
   if (!d.ok && (d.error==='pin'||d.error==='locked')) { showSetup(d.error==='locked'?'Too many wrong PINs. Wait 15 minutes.':'Wrong PIN.'); throw new Error('pin'); }
   return d;
 }
+/* Offline-safe saving: if the server is down (daily limit / no internet) every change is kept on this phone
+   and sent automatically when the server is back. */
+const outbox = () => { try { return JSON.parse(localStorage.getItem('cd_outbox')||'{}'); } catch(e) { return {}; } };
+const setOutbox = o => { try { localStorage.setItem('cd_outbox', JSON.stringify(o)); } catch(e) {} };
+function applyOutbox(){
+  const o = outbox();
+  Object.values(o).forEach(l => { const i = leads.findIndex(x=>x.id===l.id); if (i>-1) leads[i]=l; else leads.push(l); });
+  return Object.keys(o).length;
+}
+function syncNote(){ const n = Object.keys(outbox()).length; return n ? ` · ⏳ ${n} change${n>1?'s':''} waiting to sync` : ''; }
+let flushing = false;
+async function flushOutbox(){
+  if (DEMO || flushing) return; const o = outbox(); const ids = Object.keys(o); if (!ids.length) return;
+  flushing = true; let sent = 0;
+  try {
+    for (const id of ids) {
+      const d = await api('/leads',{method:'POST',body:JSON.stringify({lead:o[id]})});
+      if (d.ok || d.error==='duplicate') { const cur = outbox(); if (cur[id] && cur[id]._q === o[id]._q) { delete cur[id]; setOutbox(cur); } sent++;
+        if (d.ok) { const j = leads.findIndex(x=>x.id===id); if (j>-1) leads[j]=d.lead; } }
+    }
+  } catch(e) {}
+  flushing = false;
+  if (sent) { localStorage.setItem('cd_cache', JSON.stringify(leads)); toast(`✅ ${sent} saved change${sent>1?'s':''} synced`); render(); }
+}
+setInterval(flushOutbox, 60000); window.addEventListener('online', flushOutbox);
 async function load(){
   if (!pin) return;
-  try { const d = await api('/leads'); if (d.ok){ leads = d.leads; if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = DEMO ? '🧪 DEMO — sample leads, nothing is saved' : `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}`; render(); } }
-  catch(e){ if (e.message!=='pin' && e.message!=='limit') $('sub').textContent = 'Offline — showing saved copy'; render(); }
+  try { const d = await api('/leads'); if (d.ok){ leads = d.leads; applyOutbox(); if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); $('sub').textContent = DEMO ? '🧪 DEMO — sample leads, nothing is saved' : `${me} · updated ${new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}${syncNote()}`; render(); flushOutbox(); } }
+  catch(e){ applyOutbox(); if (e.message!=='pin') $('sub').textContent = (e.message==='limit' ? '⚠️ Server busy till 5:30 AM — your changes are kept on this phone' : 'Offline — your changes are kept on this phone') + syncNote(); render(); }
 }
 async function save(l){
   const i = leads.findIndex(x=>x.id===l.id); if (i>-1) leads[i]=l; else leads.push(l); render();
-  const d = await api('/leads',{method:'POST',body:JSON.stringify({lead:l})});
-  if (d.ok){ const j = leads.findIndex(x=>x.id===(l.id||d.lead.id)); if (j>-1) leads[j]=d.lead; else leads.push(d.lead); if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); render(); toast(DEMO?'Saved (demo only)':'Saved'); return d.lead; }
+  let d;
+  try { d = await api('/leads',{method:'POST',body:JSON.stringify({lead:l})}); }
+  catch(e) {
+    if (e.message==='pin') return null;
+    if (!l.id) { const tmp = 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+      const k = leads.indexOf(l); l = {...l, id: tmp, _new: true, createdAt: l.createdAt || new Date().toISOString()}; if (k>-1) leads[k] = l; }
+    const o = outbox(); o[l.id] = {...l, _q: Date.now()}; setOutbox(o);
+    localStorage.setItem('cd_cache', JSON.stringify(leads));
+    $('sub').textContent = '⚠️ Server busy — kept on this phone' + syncNote();
+    toast('✔ Saved on this phone — will sync automatically'); return l;
+  }
+  if (d.ok){ const j = leads.findIndex(x=>x.id===(l.id||d.lead.id)); if (j>-1) leads[j]=d.lead; else leads.push(d.lead); if (!DEMO) localStorage.setItem('cd_cache', JSON.stringify(leads)); render(); toast(DEMO?'Saved (demo only)':'Saved'); flushOutbox(); return d.lead; }
   if (d.error==='duplicate'){ toast('This number is already in the list'); openLead(d.lead.id); return null; }
   toast('Could not save — check internet'); return null;
 }
@@ -615,10 +650,27 @@ function owedPanel(l){
     <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
       ${l.stage==='Site Visit Fixed' ? '<button class="btn sm p" data-dv="visitDone">✅ Visit done</button><button class="btn sm" data-dv="resched2">📅 Reschedule</button>' : ''}
       ${qOpen && !dv.quoteReady ? '<button class="btn sm" data-dv="quoteReady">📄 Quote ready</button>' : ''}
-      ${qOpen ? '<button class="btn sm wa" data-dv="quoteSend">📤 Send quote</button>' : ''}
+      ${qOpen ? '<button class="btn sm wa" data-dv="quoteSend">📤 Send quote</button><button class="btn sm" data-dv="quoteTick">✔ Already sent</button>' : ''}
       ${dOpen && !dv.d3Ready ? '<button class="btn sm" data-dv="d3Ready">🧊 3D ready</button>' : ''}
-      ${dOpen ? '<button class="btn sm wa" data-dv="d3Send">📤 Send 3D</button><button class="btn sm" data-dv="d3Skip">3D not needed</button>' : ''}
+      ${dOpen ? '<button class="btn sm wa" data-dv="d3Send">📤 Send 3D</button><button class="btn sm" data-dv="d3Tick">✔ Already sent</button><button class="btn sm" data-dv="d3Skip">3D not needed</button>' : ''}
     </div></div>`;
+}
+// ✔ tick: mark a quote / 3D as already sent (e.g. sent from WhatsApp directly, or while the server was down)
+function tickSent(l, isQ){
+  $('leadSheet').innerHTML = `<h3>✔ ${isQ?'Quote':'3D design'} already sent — ${esc(l.name||l.phone)}</h3>
+    <label class="f">Sent on</label><input type="date" id="tkD" value="${today()}" max="${today()}">
+    ${isQ?`<label class="f">Quote amount (₹, optional)</label><input id="tkQ" inputmode="numeric" value="${esc(l.quote||'')}">`:''}
+    <div class="row" style="margin-top:14px"><button class="btn p" id="tkSave">✔ Mark sent</button><button class="btn" id="tkCancel">Cancel</button></div>`;
+  $('tkCancel').onclick = () => openLead(l.id);
+  $('tkSave').onclick = async () => {
+    const d = $('tkD').value || today(), c = leads.find(x=>x.id===l.id) || l, dv = {...(c.dv||{})}, now = new Date().toISOString();
+    if (isQ) { dv.quoteSent = d; const q = ($('tkQ').value||'').replace(/\D/g,'');
+      await save({...c, dv, quote: q || c.quote, stage: QUOTED.includes(c.stage) ? c.stage : 'Quote Sent', qf:{...(c.qf||{}), start:d},
+        nextFollowUp: addDays(1, d) < today() ? today() : addDays(1, d), nextAction:'After-quote: check they opened it and answer questions',
+        history:[...(c.history||[]), {at:now, by:me, outcome:'Quote sent', summary:`Quotation sent on ${d}${q?` (₹${Number(q).toLocaleString('en-IN')})`:''}.`}]}); }
+    else { dv.d3Sent = d; await save({...c, dv, history:[...(c.history||[]), {at:now, by:me, outcome:'3D sent', summary:`3D design sent on ${d}.`}]}); }
+    openLead(l.id);
+  };
 }
 function wireOwed(l){
   $('leadSheet').querySelectorAll('[data-dv]').forEach(b => b.onclick = async () => {
@@ -627,6 +679,7 @@ function wireOwed(l){
     if (a==='resched2') return vcReschedule(cur, () => openLead(l.id));
     if (a==='visitDone') { dv.visitDone = t; await save({...cur, dv, stage:'Site Visit Done', lastContact:now, nextFollowUp:addDays(QUOTE_DAYS), nextAction:`📄 Send quote by ${fmtD(addDays(QUOTE_DAYS))} · 🧊 3D by ${fmtD(addDays(D3_DAYS))}`, history:hist('Site visit done','Visit done — measurements taken.')}); return openLead(l.id); }
     if (a==='quoteReady' || a==='d3Ready') { dv[a] = t; await save({...cur, dv, nextFollowUp:t, nextAction: a==='quoteReady' ? '📤 Quote is ready — send it today' : '📤 3D is ready — send it today'}); return openLead(l.id); }
+    if (a==='quoteTick' || a==='d3Tick') return tickSent(cur, a==='quoteTick');
     if (a==='d3Skip') { dv.d3Skip = t; await save({...cur, dv}); return openLead(l.id); }
     const isQ = a==='quoteSend';
     const msg = isQ
