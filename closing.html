@@ -380,6 +380,7 @@ function render(){
         <button class="stat" data-f="visits"><div class="n">${visitsWeek}</div><div class="l">Visits · 7 days</div></button>
         <button class="stat" data-f="open"><div class="n">${open().length}</div><div class="l">Open leads</div></button>
       </div>
+      ${visitCheckSection()}
       ${owedSection()}
       ${(qd => qd.length ? `<h2>📄 After-quote follow-ups due (${qd.length})</h2>${qd.map(l => { const s = qfState(l).step; return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div><div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div><div class="act">${s.icon} Day ${s.d}: ${esc(s.t)}</div></div></div>`; }).join('')}` : '')(qfDueToday())}
       <h2>📞 Call list — in this order (${pend.length})</h2>
@@ -390,6 +391,9 @@ function render(){
     $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
     if ($('pushBtn')) $('pushBtn').onclick = enablePush;
     if ($('nextCall')) $('nextCall').onclick = () => openLead(pend[0].id);
+    v.querySelectorAll('[data-vc]').forEach(b => b.onclick = async e => { e.stopPropagation(); const l = leads.find(x=>x.id===b.dataset.vid); if (!l) return;
+      if (b.dataset.vc==='done') { await vcDone(l); render(); } else if (b.dataset.vc==='resched') vcReschedule(l, render); else location.href = 'tel:+91'+l.phone; });
+    if (!vcAsked && !DEMO && leads.length) { vcAsked = true; const m = location.hash.match(/vc=([^&]+)/); if (m) { history.replaceState(null,'',location.pathname); vcPrompt(decodeURIComponent(m[1])); } else if (visitChecks().length) vcPrompt(); }
     v.querySelectorAll('.stat[data-f]').forEach(b => b.onclick = () => { listFilter = b.dataset.f; view = 'list'; render(); scrollTo(0,0); });
   }
   if (view==='wa'){ renderTouches(v); }
@@ -564,8 +568,6 @@ function visitDay(l){
 function owed(l){
   const dv = l.dv || {}, out = [], t = today();
   if (CLOSED.includes(l.stage)) return out;
-  if (l.stage==='Site Visit Fixed' && l.visitDate && l.visitDate < t)
-    out.push({k:'visit', icon:'🏠', t:'Visit date passed — mark done or reschedule', due:l.visitDate});
   const parked = l.nextFollowUp && l.nextFollowUp > addDays(7);
   const visited = l.stage==='Site Visit Done' || dv.visitDone;
   if (visited && !parked) {
@@ -611,7 +613,7 @@ function owedPanel(l){
     ${line('🏠 Site visit', vState)}${line('📄 Quote', qState)}${line('🧊 3D design', dState)}
     ${list.map(o=>`<div style="margin-top:4px">${o.icon} ${esc(o.t)} ${owedTag(o)}</div>`).join('')}
     <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
-      ${l.stage==='Site Visit Fixed' ? '<button class="btn sm p" data-dv="visitDone">✅ Visit done</button><button class="btn sm" data-dv="resched">📅 Reschedule</button>' : ''}
+      ${l.stage==='Site Visit Fixed' ? '<button class="btn sm p" data-dv="visitDone">✅ Visit done</button><button class="btn sm" data-dv="resched2">📅 Reschedule</button>' : ''}
       ${qOpen && !dv.quoteReady ? '<button class="btn sm" data-dv="quoteReady">📄 Quote ready</button>' : ''}
       ${qOpen ? '<button class="btn sm wa" data-dv="quoteSend">📤 Send quote</button>' : ''}
       ${dOpen && !dv.d3Ready ? '<button class="btn sm" data-dv="d3Ready">🧊 3D ready</button>' : ''}
@@ -622,7 +624,7 @@ function wireOwed(l){
   $('leadSheet').querySelectorAll('[data-dv]').forEach(b => b.onclick = async () => {
     const cur = leads.find(x=>x.id===l.id) || l, dv = {...(cur.dv||{})}, a = b.dataset.dv, t = today(), now = new Date().toISOString();
     const hist = (o, sm) => [...(cur.history||[]), {at:now, by:me, outcome:o, summary:sm}];
-    if (a==='resched') return editLead(cur);
+    if (a==='resched2') return vcReschedule(cur, () => openLead(l.id));
     if (a==='visitDone') { dv.visitDone = t; await save({...cur, dv, stage:'Site Visit Done', lastContact:now, nextFollowUp:addDays(QUOTE_DAYS), nextAction:`📄 Send quote by ${fmtD(addDays(QUOTE_DAYS))} · 🧊 3D by ${fmtD(addDays(D3_DAYS))}`, history:hist('Site visit done','Visit done — measurements taken.')}); return openLead(l.id); }
     if (a==='quoteReady' || a==='d3Ready') { dv[a] = t; await save({...cur, dv, nextFollowUp:t, nextAction: a==='quoteReady' ? '📤 Quote is ready — send it today' : '📤 3D is ready — send it today'}); return openLead(l.id); }
     if (a==='d3Skip') { dv.d3Skip = t; await save({...cur, dv}); return openLead(l.id); }
@@ -639,6 +641,78 @@ function wireOwed(l){
       openLead(l.id);
     });
   });
+}
+
+/* ---------- 🏠 Site-visit check: asks "done?" for every visit whose time has passed ---------- */
+function visitChecks(){
+  const t = today(), nowMin = istMin().min;
+  return open().filter(l => {
+    if (l.stage !== 'Site Visit Fixed' || !l.visitDate) return false;
+    if (l.visitDate < t) return true;
+    if (l.visitDate > t) return false;
+    if (!l.visitTime) return nowMin >= 19*60;
+    const [h, m] = l.visitTime.split(':').map(Number);
+    return nowMin >= h*60 + (m||0) + 60;
+  }).sort((a,b) => (a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
+}
+function vcWhen(l){ return `${l.visitDate===today()?'Today':fmtD(l.visitDate)}${l.visitTime?' '+l.visitTime:''}`; }
+function visitCheckSection(){
+  const vc = visitChecks(); if (!vc.length) return '';
+  return `<h2 style="color:var(--hot)">🏠 Site visit check — was it done? (${vc.length})</h2>
+    ${vc.map(l => `<div class="card" style="display:block;border:2px solid #f3c1c1">
+      <div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div>
+      <div class="why muted">Visit was ${esc(vcWhen(l))}${l.visitDate<today()?` · <b style="color:var(--hot)">${daysBetween(l.visitDate,today())} day late</b>`:''}</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm p" data-vc="done" data-vid="${esc(l.id)}">✅ Done</button>
+      <button class="btn sm" data-vc="resched" data-vid="${esc(l.id)}">📅 Reschedule</button>
+      <button class="btn sm" data-vc="call" data-vid="${esc(l.id)}">📞 Call</button></div></div>`).join('')}`;
+}
+async function vcDone(l){
+  const cur = leads.find(x=>x.id===l.id) || l, dv = {...(cur.dv||{}), visitDone: today()}, now = new Date().toISOString();
+  await save({...cur, dv, stage:'Site Visit Done', lastContact:now, nextFollowUp:addDays(QUOTE_DAYS),
+    nextAction:`📄 Send quote by ${fmtD(addDays(QUOTE_DAYS))} · 🧊 3D by ${fmtD(addDays(D3_DAYS))}`,
+    history:[...(cur.history||[]), {at:now, by:me, outcome:'Site visit done', summary:`Visit done (planned ${cur.visitDate} ${cur.visitTime||''}).`}]});
+  toast('Visit done — quote due in 2 days');
+}
+function vcReschedule(l, after){
+  const cur = leads.find(x=>x.id===l.id) || l;
+  $('leadSheet').innerHTML = `<h3>📅 Reschedule site visit — ${esc(cur.name||cur.phone)}</h3>
+    <p class="muted">Was planned ${esc(vcWhen(cur))}${cur.areaName?' · '+esc(cur.areaName):''}. Call the customer and pick the new date.</p>
+    <div class="row" style="margin:8px 0"><a class="btn call" href="tel:+91${esc(cur.phone)}">📞 Call</a></div>
+    <label class="f">Why was it missed?</label>${chips('why',['Customer postponed','Customer not reachable','We could not go','Other'],'')}
+    <div class="grid2"><div><label class="f">New date</label><input type="date" id="vcD" value="${addDays(1)}"></div><div><label class="f">Time</label><input type="time" id="vcT" value="${esc(cur.visitTime||'11:00')}"></div></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.88rem"><input type="checkbox" id="vcNoDate" style="width:auto"> No new date yet — remind me to call tomorrow</label>
+    <div class="row" style="margin-top:14px"><button class="btn p" id="vcSave">Save</button><button class="btn" id="vcCancel">Cancel</button></div>`;
+  const st = {}; wireChips($('leadSheet'), st);
+  $('vcCancel').onclick = () => { closeOv(); after && after(); };
+  $('vcSave').onclick = async () => {
+    const now = new Date().toISOString(), why = st.why || 'Not done';
+    const c2 = leads.find(x=>x.id===l.id) || cur;
+    let upd;
+    if ($('vcNoDate').checked) upd = {...c2, visitDate:'', visitTime:'', stage:'Contacted', nextFollowUp:addDays(1), nextAction:'📅 Call to fix a new site visit date',
+      history:[...(c2.history||[]), {at:now, by:me, outcome:'Visit missed', summary:`Visit on ${c2.visitDate} not done (${why}). New date not fixed yet.`}]};
+    else { const d = $('vcD').value, t = $('vcT').value; if (!d) return toast('Pick a date');
+      upd = {...c2, visitDate:d, visitTime:t, stage:'Site Visit Fixed', nextFollowUp:addDays(-1, d) < today() ? today() : addDays(-1, d), nextAction:'Confirm the visit the day before. Share location + designer name on WhatsApp',
+      history:[...(c2.history||[]), {at:now, by:me, outcome:'Visit rescheduled', summary:`Visit on ${c2.visitDate} not done (${why}). New visit ${d} ${t}.`}]}; }
+    await save(upd); closeOv(); toast('Visit updated'); after && after();
+  };
+  $('leadOv').classList.add('open');
+}
+// Ask one by one when the app opens
+let vcAsked = false;
+function vcPrompt(only){
+  const list = visitChecks().filter(l => !only || l.id === only); if (!list.length) return;
+  const l = list[0];
+  $('leadSheet').innerHTML = `<h3>🏠 Was the site visit done?</h3>
+    <div class="card" style="display:block"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div>
+    <div class="why muted">Visit was ${esc(vcWhen(l))}</div></div>
+    <div class="row" style="margin-top:12px"><button class="btn p" id="vcY">✅ Yes, done</button><button class="btn" id="vcN">❌ No — reschedule</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="vcL">Ask me later</button></div>
+    ${list.length>1?`<p class="muted" style="margin-top:8px">${list.length-1} more visit${list.length>2?'s':''} to confirm after this.</p>`:''}`;
+  const next = () => { closeOv(); render(); if (!only) setTimeout(() => vcPrompt(), 300); };
+  $('vcY').onclick = async () => { await vcDone(l); next(); };
+  $('vcN').onclick = () => vcReschedule(l, next);
+  $('vcL').onclick = () => closeOv();
+  $('leadOv').classList.add('open');
 }
 
 function openLead(id){
