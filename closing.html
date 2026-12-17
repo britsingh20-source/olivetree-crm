@@ -620,7 +620,7 @@ function quoteBoard(limit){
     return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}" style="font-size:.95rem">#${i+1}</div>
       <div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div>
       <div class="act"><b style="font-size:1rem;color:${v?'var(--ok)':'var(--hot)'}">${v?fmtL(v):'₹ ? — add amount'}</b>
-      <span class="tag">${esc(l.stage)}</span>${sd?`<span class="muted"> · sent ${fmtD(sd)}</span>`:''}</div>
+      <span class="tag">${esc(l.stage)}</span>${sd?`<span class="muted"> · sent ${(n => n<=0?'today':n===1?'yesterday':n+' days ago')(daysBetween(sd, today()))}</span>`:''}</div>
       ${st?`<div class="why muted">${st.icon} Next: ${esc(st.t)}</div>`:''}</div></div>`; };
   return {total, count: all.length, missing, html: list.map(row).join('')};
 }
