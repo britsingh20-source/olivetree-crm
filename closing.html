@@ -157,6 +157,8 @@ function score(l){
   add(S[l.scope] ?? 7, l.scope ? `Work: ${l.scope}` : 'Work wanted not known yet');
   if (l.scope === 'Full home') why.push('full home');
   add(ST[l.stage] ?? 0, `Stage: ${l.stage}`);
+  const qv = ['Quote Sent','Negotiation'].includes(l.stage) ? qval(l) : 0;
+  if (qv) { add(qv >= 1e6 ? 12 : qv >= 5e5 ? 9 : qv >= 3e5 ? 6 : 3, `Quote out: ${fmtL(qv)}`); if (qv >= 5e5) why.push('big quote out'); }
   if (l.decision === 'Decides alone' || l.decision === 'With spouse') add(5, `Decision maker on the call (${l.decision})`);
   if (l.others === 'Comparing many') { add(-4, 'Comparing many companies'); why.push('comparing many'); }
   if (l.others === 'Talking to 1–2 others') why.push('competitor in talks');
@@ -409,6 +411,7 @@ function render(){
       ${pushOn() || DEMO ? '' : '<button class="btn" id="pushBtn" style="width:100%;padding:12px;margin-bottom:8px;background:#fff3d6;color:#7a4b00">🔔 Turn on reminders (session alerts on this phone)</button>'}
       <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
       <button class="btn wa" id="touchBtn" style="width:100%;padding:14px;margin-bottom:4px">💬 Morning WhatsApp — ${touchList().filter(l=>l.lastWhatsApp!==today()).length} to send</button>
+      ${(qb => qb.count ? `<button class="btn" id="qbBtn" style="width:100%;padding:12px;margin-top:8px;background:#e9f7ee;color:#14532d;text-align:left">🏆 <b>Quotes out: ${fmtL(qb.total)}</b> · ${qb.count} clients${qb.missing?` · <span style="color:var(--hot)">${qb.missing} without amount</span>`:''} →</button>` : '')(quoteBoard())}
       <div class="stats" style="margin-top:12px">
         <button class="stat" data-f="pending"><div class="n" style="color:var(--hot)">${pend.length}</div><div class="l">Calls pending</div></button>
         <button class="stat" data-f="hot"><div class="n">${hot}</div><div class="l">Hot leads 🔥</div></button>
@@ -417,6 +420,7 @@ function render(){
       </div>
       ${visitCheckSection()}
       ${owedSection()}
+      ${(qb => qb.count ? `<h2>🏆 Quote leaderboard — top 5 of ${qb.count} (${fmtL(qb.total)} total)</h2>${qb.html}` : '')(quoteBoard(5))}
       ${(qd => qd.length ? `<h2>📄 After-quote follow-ups due (${qd.length})</h2>${qd.map(l => { const s = qfState(l).step; return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}">${score(l).s}</div><div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div><div class="act">${s.icon} Day ${s.d}: ${esc(s.t)}</div></div></div>`; }).join('')}` : '')(qfDueToday())}
       <h2>📞 Call list — in this order (${pend.length})</h2>
       ${pend.map(l=>card(l)).join('') || '<div class="empty">No calls pending right now 👍</div>'}
@@ -424,6 +428,7 @@ function render(){
       ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
     $('quickBtn').onclick = quickAdd;
     $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
+    if ($('qbBtn')) $('qbBtn').onclick = () => { listFilter='quotes'; view='list'; render(); scrollTo(0,0); };
     if ($('pushBtn')) $('pushBtn').onclick = enablePush;
     if ($('nextCall')) $('nextCall').onclick = () => openLead(pend[0].id);
     v.querySelectorAll('[data-vc]').forEach(b => b.onclick = async e => { e.stopPropagation(); const l = leads.find(x=>x.id===b.dataset.vid); if (!l) return;
@@ -440,6 +445,11 @@ function render(){
       visits: ['🏠 Site visits in the next 7 days', open().filter(l=>l.visitDate && l.visitDate>=t && l.visitDate<=addDays(7)).sort((a,b)=>a.visitDate.localeCompare(b.visitDate))],
       open: ['📋 All open leads', open().sort(byScore)]
     };
+    if (f==='quotes') { const qb = quoteBoard();
+      v.innerHTML = `<button class="btn sm" id="backBtn" style="margin-bottom:8px">← Back</button><h2>🏆 Quote leaderboard (${qb.count})</h2>
+        <div class="card" style="display:block"><b style="font-size:1.2rem">${fmtL(qb.total)}</b> <span class="muted">total value of quotes out</span>
+        <div class="muted">Biggest quote first — call from the top. ${qb.missing?`${qb.missing} client${qb.missing>1?'s have':' has'} no amount yet: open and tap Edit to add it.`:''}</div></div>${qb.html}`;
+      $('backBtn').onclick = () => { view='today'; render(); }; return; }
     const [title, list] = sets[f] || sets.open;
     v.innerHTML = `<button class="btn sm" id="backBtn" style="margin-bottom:8px">← Back</button><h2>${title} (${list.length})</h2>
       ${f==='hot'?HOT_RULES:''}
@@ -592,6 +602,29 @@ function wireQf(l){
 }
 
 /* ---------- lead sheet ---------- */
+/* ---------- 🏆 Quote leaderboard: every client with a quote out, biggest value first ---------- */
+const qval = l => Number(String(l.quote||'').replace(/[^\d]/g,'')) || 0;
+const fmtL = n => n >= 1e7 ? `₹${(n/1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n/1e5).toFixed(n>=1e6?1:2)} L` : `₹${n.toLocaleString('en-IN')}`;
+function quoteSentDay(l){
+  if (l.dv && l.dv.quoteSent) return l.dv.quoteSent;
+  return (l.history||[]).filter(h=>/quote sent/i.test(h.outcome||'')).map(h=>istMin(h.at).day).sort().pop() || '';
+}
+function quotedLeads(){
+  return open().filter(l => ['Quote Sent','Negotiation'].includes(l.stage) || (l.dv && l.dv.quoteSent))
+    .sort((a,b) => qval(b) - qval(a) || score(b).s - score(a).s);
+}
+function quoteBoard(limit){
+  const all = quotedLeads(), list = limit ? all.slice(0, limit) : all;
+  const total = all.reduce((t,l)=>t+qval(l),0), missing = all.filter(l=>!qval(l)).length;
+  const row = (l,i) => { const v = qval(l), sd = quoteSentDay(l), st = qfActive(l) ? qfState(l).step : null;
+    return `<div class="card" data-id="${esc(l.id)}"><div class="score ${score(l).temp}" style="font-size:.95rem">#${i+1}</div>
+      <div class="main"><div class="nm">${esc(l.name||l.phone)} <span class="muted">${esc(l.areaName||'')}</span></div>
+      <div class="act"><b style="font-size:1rem;color:${v?'var(--ok)':'var(--hot)'}">${v?fmtL(v):'₹ ? — add amount'}</b>
+      <span class="tag">${esc(l.stage)}</span>${sd?`<span class="muted"> · sent ${fmtD(sd)}</span>`:''}</div>
+      ${st?`<div class="why muted">${st.icon} Next: ${esc(st.t)}</div>`:''}</div></div>`; };
+  return {total, count: all.length, missing, html: list.map(row).join('')};
+}
+
 /* ---------- 📦 Work we owe customers: visit → quote → 3D, with deadlines ---------- */
 const QUOTE_DAYS = 2, D3_DAYS = 4;
 const QUOTED = ['Quote Sent','Negotiation','Won'];
