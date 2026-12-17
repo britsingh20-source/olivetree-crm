@@ -459,7 +459,11 @@ function render(){
   if (view==='visits'){
     const vs = open().filter(l=>l.visitDate).sort((a,b)=>(a.visitDate+(a.visitTime||'')).localeCompare(b.visitDate+(b.visitTime||'')));
     const up = vs.filter(l=>l.visitDate>=t), past = vs.filter(l=>l.visitDate<t && l.stage==='Site Visit Fixed');
-    v.innerHTML = `<h2>Upcoming site visits</h2>${up.map(l=>card(l)).join('')||'<div class="empty">No visits booked yet</div>'}
+    const days = [...new Set(up.map(l=>l.visitDate))];
+    const dayName = d => d===t ? 'Today' : d===addDays(1) ? 'Tomorrow' : new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'long',timeZone:'UTC'});
+    const tCount = up.filter(l=>l.visitDate===t).length;
+    v.innerHTML = `<h2>📅 Today's site visits (${tCount})</h2>${tCount?'':'<div class="empty">No site visit today</div>'}
+      ${days.map(d=>{const g=up.filter(l=>l.visitDate===d); return `${d===t?'':`<h2>${dayName(d)} · ${new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'})} (${g.length})</h2>`}${g.map(l=>card(l)).join('')}`;}).join('')||(tCount?'':'<div class="empty">No upcoming visits booked</div>')}
       ${past.length?`<h2>Visit date passed — mark done or reschedule</h2>${past.map(l=>card(l)).join('')}`:''}`;
   }
   if (view==='all'){
