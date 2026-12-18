@@ -703,6 +703,7 @@ function owedSection(){
       <div class="act">${o.icon} ${esc(o.t)} ${owedTag(o)}</div></div></div>`).join('')}`;
 }
 function owedPanel(l){
+  if (CLOSED.includes(l.stage)) return '';
   const dv = l.dv || {}, list = owed(l);
   const visited = l.stage==='Site Visit Done' || dv.visitDone || QUOTED.includes(l.stage);
   if (!list.length && !visited && l.stage!=='Site Visit Fixed') return '';
