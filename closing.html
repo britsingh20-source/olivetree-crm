@@ -374,6 +374,16 @@ async function save(l){
 function toast(t){ const e=$('toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2200); }
 
 /* ---------- views ---------- */
+// Search by name or any part of the number (spaces, +91, 0 ignored)
+function findLeads(text){
+  const t = String(text||'').trim().toLowerCase(); if (!t) return [];
+  const d = t.replace(/\D/g,'').replace(/^(91|0)(?=\d{10}$)/,'');
+  return leads.filter(l => {
+    if (d.length >= 3 && String(l.phone||'').includes(d)) return true;
+    const hay = `${l.name||''} ${l.areaName||''} ${l.notes||''}`.toLowerCase();
+    return t.replace(/\d/g,'').trim().length >= 2 && hay.includes(t);
+  }).sort((a,b)=> (CLOSED.includes(a.stage)?1:0)-(CLOSED.includes(b.stage)?1:0) || score(b).s-score(a).s);
+}
 function card(l, mode){
   const sc = score(l);
   const due = l.nextFollowUp && l.nextFollowUp <= today();
@@ -407,6 +417,8 @@ function render(){
     const hot = open().filter(l=>score(l).temp==='Hot').length;
     const visitsWeek = open().filter(l=>l.visitDate && l.visitDate>=t && l.visitDate<=addDays(7)).length;
     v.innerHTML = `
+      <input class="search" id="gq" placeholder="🔍 Search name or number…" autocomplete="off" inputmode="search" style="margin-bottom:6px">
+      <div id="gqRes"></div>
       ${sessionCard(pend)}
       ${pushOn() || DEMO ? '' : '<button class="btn" id="pushBtn" style="width:100%;padding:12px;margin-bottom:8px;background:#fff3d6;color:#7a4b00">🔔 Turn on reminders (session alerts on this phone)</button>'}
       <button class="btn p" id="quickBtn" style="width:100%;padding:14px;margin-bottom:8px">📋 New WhatsApp lead — paste number</button>
@@ -428,6 +440,8 @@ function render(){
       ${doneL.length?`<h2>✅ Done today (${doneL.length})</h2>${doneL.slice().reverse().map(d=>`<div class="card" data-id="${esc(d.l.id)}" style="opacity:.75"><div class="main"><div class="nm">${esc(d.l.name||d.l.phone)}</div><div class="why">${esc(d.h.outcome)} · ${esc(SESS[d.sess]?SESS[d.sess].name:'Outside sessions')} · ${fmtT(d.h.at)}</div></div></div>`).join('')}`:''}
       ${noDate.length?`<h2>⚠️ No next date set (${noDate.length})</h2>${noDate.sort(byScore).map(l=>card(l)).join('')}`:''}`;
     $('quickBtn').onclick = quickAdd;
+    $('gq').oninput = () => { const r = findLeads($('gq').value);
+      $('gqRes').innerHTML = $('gq').value.trim() ? (r.length ? `<div class="muted" style="margin:4px 0">${r.length} found</div>${r.slice(0,20).map(l=>card(l)).join('')}` : '<div class="empty">No customer found — tap “New WhatsApp lead” to add</div>') : ''; };
     $('touchBtn').onclick = () => { view='wa'; render(); scrollTo(0,0); };
     if ($('qbBtn')) $('qbBtn').onclick = () => { listFilter='quotes'; view='list'; render(); scrollTo(0,0); };
     if ($('pushBtn')) $('pushBtn').onclick = enablePush;
@@ -468,7 +482,7 @@ function render(){
       ${past.length?`<h2>Visit date passed — mark done or reschedule</h2>${past.map(l=>card(l)).join('')}`:''}`;
   }
   if (view==='all'){
-    const list = leads.filter(l=>!q || (l.name+' '+l.phone+' '+(l.notes||'')+' '+(l.areaName||'')).toLowerCase().includes(q)).sort(byScore);
+    const list = (q ? findLeads(q) : leads.slice()).sort(byScore);
     v.innerHTML = `<input class="search" id="q" placeholder="Search name, number, area…" value="${esc(q)}">
       <div class="row" style="margin-bottom:10px"><button class="btn p sm" id="addBtn">＋ Add lead</button>
       <span class="muted" style="align-self:center">${list.length} leads</span></div>
