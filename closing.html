@@ -854,6 +854,7 @@ function openLead(id){
       <div style="border-top:1px solid #e2d2f2;margin-top:6px;padding-top:6px;display:flex;justify-content:space-between"><b>Total</b><b>${sc.s} / 100 → ${sc.temp}${l.mood==='Hot'&&sc.s<65?' (Hot because of strong interest)':''}</b></div></div></details>
     ${l.firstMessage?`<div class="muted">First message: “${esc(l.firstMessage)}”</div>`:''}
     <div class="next"><b>Next:</b> ${esc(l.nextAction||'Call and qualify')}<br><span class="muted">When: ${fmtD(l.nextFollowUp)}${l.visitDate?(l.stage==='Site Visit Fixed'?` · Site visit ${fmtD(l.visitDate)} ${esc(l.visitTime||'')}`:` · Visited ${dShort(visitDay(l))}`):''}</span></div>
+    ${l.waDraft?`<div class="ai" style="margin-top:10px"><b>💬 Planned WhatsApp${l.waDraftDate?' for '+dShort(l.waDraftDate):''}</b><div style="white-space:pre-wrap;margin-top:4px">${esc(l.waDraft)}</div><div class="muted" style="margin-top:4px">Tap WhatsApp below to send it.</div></div>`:''}
     ${owedPanel(l)}
     ${qfPanel(l)}
     <div class="row" style="margin-top:12px">
@@ -869,7 +870,9 @@ function openLead(id){
     ${(l.history||[]).slice().reverse().map(h=>`<div class="hist"><b>${esc(h.outcome)}</b> <span class="t">· ${esc(h.by)} · ${fmtT(h.at)}</span><div>${h.mood?`<span class="tag ${h.mood==='Hot'?'red':h.mood==='Warm'?'amb':''}">${esc(h.mood)}</span>`:''}${esc(h.summary||'')}</div></div>`).join('')||'<div class="muted">No calls yet</div>'}
     <div class="row" style="margin-top:16px"><button class="btn" onclick="closeOv()">Close</button></div>`;
   $('logBtn').onclick = () => logCall(l);
-  $('waBtn').onclick = () => waScreen(l, waTemplate(l), 'WhatsApp');
+  $('waBtn').onclick = () => (l.waDraft && (!l.waDraftDate || l.waDraftDate <= today()))
+    ? waScreen(l, l.waDraft, 'Planned message', async ok => { if (ok) { const c = leads.find(x=>x.id===l.id); await save({...c, waDraft:'', waDraftDate:''}); } openLead(l.id); })
+    : waScreen(l, waTemplate(l), 'WhatsApp');
   $('editBtn').onclick = () => editLead(l);
   if ($('wonBtn')) $('wonBtn').onclick = () => markWon(l);
   if ($('wonEdit')) $('wonEdit').onclick = () => markWon(l);
