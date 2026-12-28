@@ -1026,6 +1026,7 @@ function micHelp(){
 }
 
 /* ---------- WhatsApp messages ---------- */
+const PROFILE_URL = 'https://www.instagram.com/olivetreeinteriors777/';
 function waTemplate(l){
   const hi = `Hi ${l.name || ''}${l.salutation ? ' ' + l.salutation : ''}`.trim();
   const what = [l.bhk, l.propertyType].filter(Boolean).join(' ').toLowerCase().replace(/ bhk/,' BHK');
@@ -1036,7 +1037,7 @@ function waTemplate(l){
   if (l.visitDate) next = `Our team will visit your site on ${fmtD(l.visitDate)}${l.visitTime ? ' at ' + l.visitTime : ''}.`;
   else if (l.constructionStage && !/Ready/.test(l.constructionStage)) next = `Once it is done, please give us a call and our team will visit your site.`;
   else next = `Our designer can visit your home at a time convenient for you — just reply here.`;
-  return `${hi},\n\n${mid} ${next}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
+  return `${hi},\n\n${mid} ${next}\n\n📸 See our completed homes: ${PROFILE_URL}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
 }
 function waScreen(l, msg, title, onSent){
   $('leadSheet').innerHTML = `<h3>💬 ${esc(title)} — ${esc(l.name||l.phone)}</h3>
@@ -1098,7 +1099,8 @@ function hookOf(r){
 }
 function reelMsg(l, r){
   // Link only, so WhatsApp shows the video preview; just the name after it.
-  return `${r.link}\n\nOlivetree Interiors`;
+  // first reel to a customer also carries our profile link
+  return (l.reelsSent||[]).length ? `${r.link}\n\nOlivetree Interiors` : `${r.link}\n\nOlivetree Interiors\n📸 More of our work: ${PROFILE_URL}`;
 }
 async function renderTouches(v){
   const hour = istNow().getUTCHours();
