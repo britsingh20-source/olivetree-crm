@@ -1039,7 +1039,16 @@ function waTemplate(l){
   else next = `Our designer can visit your home at a time convenient for you — just reply here.`;
   return `${hi},\n\n${mid} ${next}\n\n📸 See our completed homes: ${PROFILE_URL}\n\nThanks & regards,\nOlivetree Interiors\n📞 81110 24877`;
 }
+function withProfile(l, msg){
+  // New customers (before site visit / quote) always get our Instagram page link
+  if (!msg || msg.includes('instagram.com/olivetreeinteriors777')) return msg;
+  if (!['New','Contacted','Qualified','Not Reachable','Site Visit Fixed'].includes(l.stage)) return msg;
+  const line = `📸 See our completed homes: ${PROFILE_URL}`;
+  const i = msg.search(/\n+\s*(Thanks|Thank you|Regards|Warm regards)[^\n]*\n[^\n]*Olive/i);
+  return i > -1 ? msg.slice(0, i) + `\n\n${line}` + msg.slice(i) : `${msg.trim()}\n\n${line}`;
+}
 function waScreen(l, msg, title, onSent){
+  msg = withProfile(l, msg);
   $('leadSheet').innerHTML = `<h3>💬 ${esc(title)} — ${esc(l.name||l.phone)}</h3>
     <p class="muted">Check the message, edit if needed, then tap Send. WhatsApp opens with it ready.</p>
     <textarea id="waTxt" style="min-height:200px;margin-top:10px">${esc(msg)}</textarea>
